@@ -1,0 +1,23 @@
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap');
+
+body {
+  font-family: 'Plus Jakarta Sans', sans-serif;
+}
+
+.editorial-border {
+  border: 1px solid rgba(0, 242, 254, 0.18);
+}
+
+.editorial-glow {
+  box-shadow: 0 0 50px -10px rgba(0, 82, 147, 0.35);
+}
+
+.bg-cjd-youth {
+  background-image: 
+    radial-gradient(circle at 50% 30%, rgba(0, 82, 147, 0.55), rgba(5, 9, 17, 0.92)),
+    linear-gradient(to bottom, rgba(5, 9, 17, 0.75), rgba(5, 9, 17, 0.95)),
+    url('/bg-cjd.jpg');
+  background-size: cover;
+  background-position: center;
+  background-attachment: fixed;
+}

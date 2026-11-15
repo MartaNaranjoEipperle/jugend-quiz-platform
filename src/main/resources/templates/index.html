@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="de" xmlns:th="http://www.thymeleaf.org" class="h-full bg-[#050911] text-slate-100">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Jugend Quiz Platform</title>
+  
+  <!-- CSRF Meta-Tags -->
+  <meta name="csrfToken" th:content="${_csrf.token}" />
+  <meta name="csrfHeader" th:content="${_csrf.headerName}" />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" th:href="@{/css/style.css}" href="/css/style.css">
+  <script th:src="@{/js/main.js}" src="/js/main.js" defer></script>
+</head>
+<body class="h-full font-sans antialiased bg-cjd-youth flex flex-col justify-between p-8">
+
+  <header class="flex justify-between items-center py-4 px-6 rounded-2xl bg-black/40 backdrop-blur-md editorial-border">
+    <div class="flex items-center space-x-3">
+      <div class="w-10 h-10 rounded-xl bg-blue-700 flex items-center justify-center font-black text-white shadow-lg">JQ</div>
+      <h1 class="text-xs font-bold tracking-widest uppercase text-cyan-400">Jugend Quiz Platform</h1>
+    </div>
+
+    <div class="flex items-center space-x-3">
+      <div class="flex items-center space-x-2 bg-slate-900/80 px-3 py-1.5 rounded-full editorial-border">
+        <div id="statusPing" class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse"></div>
+        <span id="statusText" class="text-xs text-slate-300 font-medium">Verbinde...</span>
+      </div>
+
+      <!-- Anzeige, wenn EINGELOGGT -->
+      <div th:if="${currentPlayer != null}" class="flex items-center space-x-3">
+        <span class="text-xs text-cyan-400 font-semibold" th:text="'Hallo, ' + ${currentPlayer.username}">Hallo, Spieler</span>
+        
+        <form th:action="@{/logout}" method="post" class="inline">
+          <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}" />
+          <button type="submit" class="px-3 py-1.5 bg-rose-600/80 hover:bg-rose-700 rounded-xl text-xs font-bold text-white transition-all">
+            Abmelden
+          </button>
+        </form>
+      </div>
+
+      <!-- Anzeige, wenn NICHT EINGELOGGT -->
+      <div th:if="${currentPlayer == null}">
+        <a th:href="@{/login}" href="/login" class="px-3 py-1.5 bg-blue-700 hover:bg-blue-800 rounded-xl text-xs font-bold text-white transition-all">
+          Anmelden
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-xl mx-auto my-auto w-full p-8 rounded-3xl bg-slate-950/60 backdrop-blur-xl editorial-border editorial-glow space-y-6">
+    <div class="text-center space-y-2">
+      <h2 class="text-3xl font-extrabold text-white tracking-tight">
+        Willkommen<span th:if="${currentPlayer != null}" th:text="', ' + ${currentPlayer.username}"></span>!
+      </h2>
+      <p class="text-slate-400 text-xs">
+        <span th:if="${currentPlayer != null}">Du bist angemeldet und kannst direkt einer Lobby beitreten oder eine neue erstellen.</span>
+        <span th:if="${currentPlayer == null}">Melde dich an oder tritt direkt einer Lobby bei:</span>
+      </p>
+    </div>
+
+    <!-- Login/Signup Tabs nur anzeigen, wenn ausgeloggt -->
+    <div th:if="${currentPlayer == null}" class="grid grid-cols-2 gap-2 bg-slate-900/80 p-1.5 rounded-xl editorial-border text-xs font-bold">
+      <a th:href="@{/login}" href="/login" class="py-2.5 text-center rounded-lg text-white bg-blue-700 shadow-md transition-all">Einloggen</a>
+      <a th:href="@{/signup}" href="/signup" class="py-2.5 text-center rounded-lg text-slate-400 hover:text-white transition-all">Registrieren</a>
+    </div>
+
+    <!-- NEU: Eigene Lobby erstellen (wird nur angezeigt, wenn man eingeloggt ist) -->
+    <div th:if="${currentPlayer != null}" class="p-4 rounded-2xl bg-slate-900/90 editorial-border space-y-3">
+      <h3 class="text-xs font-bold uppercase tracking-wider text-cyan-400">Eigene Lobby erstellen</h3>
+      <p class="text-xs text-slate-400">Generiere einen neuen Raumcode, um das Quiz zu starten.</p>
+      <button type="button" id="btnCreateLobby" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 font-bold rounded-xl text-white text-xs transition-all shadow-lg">
+        Lobby Code generieren
+      </button>
+      <div id="lobbyCodeDisplay" class="hidden text-xs font-mono text-emerald-300 bg-emerald-950/50 p-2 rounded-xl text-center"></div>
+    </div>
+
+    <!-- Formular zum Beitreten -->
+    <form id="formJoin" class="space-y-4">
+      <div>
+        <label class="block text-xs uppercase tracking-wider text-slate-300 mb-1 font-semibold">Benutzername</label>
+        <input type="text" id="joinUsername" required
+               th:value="${currentPlayer != null} ? ${currentPlayer.username} : ''"
+               class="w-full bg-slate-900/90 border border-white/10 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-cyan-400">
+      </div>
+      <div>
+        <label class="block text-xs uppercase tracking-wider text-slate-300 mb-1 font-semibold">Lobby Code</label>
+        <input type="text" id="joinLobbyCode" required placeholder="z. B. QUIZ123" class="w-full bg-slate-900/90 border border-white/10 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-cyan-400">
+      </div>
+      <button type="submit" class="w-full py-3 bg-blue-700 hover:bg-blue-800 font-bold rounded-xl text-white shadow-lg transition-all">Beitreten</button>
+    </form>
+
+    <div id="outputBox" class="hidden"></div>
+  </main>
+
+  <footer class="text-center text-xs text-slate-500">© 2026 Jugend Quiz Platform</footer>
+
+</body>
+</html>

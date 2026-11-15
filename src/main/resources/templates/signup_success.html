@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="de" xmlns:th="http://www.thymeleaf.org" class="h-full bg-[#050911] text-slate-100">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Erfolg - Jugend Quiz Platform</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" th:href="@{/css/style.css}" href="/css/style.css">
+  <script th:src="@{/js/main.js}" src="/js/main.js" defer></script>
+</head>
+<body class="h-full font-sans antialiased bg-cjd-youth flex flex-col justify-between p-8">
+
+  <header class="flex justify-between items-center py-4 px-6 rounded-2xl bg-black/40 backdrop-blur-md editorial-border">
+    <div class="flex items-center space-x-3">
+      <div class="w-10 h-10 rounded-xl bg-blue-700 flex items-center justify-center font-black text-white shadow-lg">JQ</div>
+      <h1 class="text-xs font-bold tracking-widest uppercase text-cyan-400">Jugend Quiz Platform</h1>
+    </div>
+  </header>
+
+  <main class="max-w-md mx-auto my-auto w-full p-8 rounded-3xl bg-slate-950/60 backdrop-blur-xl editorial-border editorial-glow text-center space-y-6">
+    <div class="w-16 h-16 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto text-3xl font-bold border border-emerald-500/30">
+      ✓
+    </div>
+    <h2 class="text-2xl font-bold text-white">Registrierung erfolgreich!</h2>
+    <p class="text-slate-400 text-sm">Dein Konto wurde erfolgreich angelegt. Du kannst dich jetzt anmelden.</p>
+
+    <a th:href="@{/login}" href="/login" class="inline-block w-full py-3 bg-blue-700 hover:bg-blue-800 font-bold rounded-xl text-white shadow-lg transition-all">
+      Jetzt Anmelden
+    </a>
+  </main>
+
+  <footer class="text-center text-xs text-slate-500">© 2026 Jugend Quiz Platform</footer>
+
+</body>
+</html>
