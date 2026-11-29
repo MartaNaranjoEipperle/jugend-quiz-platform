@@ -4,21 +4,27 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Jugend Quiz Platform</title>
-  
+
   <!-- CSRF Meta-Tags -->
   <meta name="csrfToken" th:content="${_csrf.token}" />
   <meta name="csrfHeader" th:content="${_csrf.headerName}" />
 
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/stompjs@2.3.3/lib/stomp.min.js"></script>
   <link rel="stylesheet" th:href="@{/css/style.css}" href="/css/style.css">
+  <script th:src="@{/js/quiz-room.js}" src="/js/quiz-room.js" defer></script>
   <script th:src="@{/js/main.js}" src="/js/main.js" defer></script>
 </head>
-<body class="h-full font-sans antialiased bg-cjd-youth flex flex-col justify-between p-8">
+<body class="h-full font-sans antialiased bg-cjd-youth flex flex-col justify-between p-6 md:p-8">
 
-  <header class="flex justify-between items-center py-4 px-6 rounded-2xl bg-black/40 backdrop-blur-md editorial-border">
+  <header class="flex flex-wrap justify-between items-center gap-3 py-4 px-6 rounded-2xl bg-black/40 backdrop-blur-md editorial-border">
     <div class="flex items-center space-x-3">
       <div class="w-10 h-10 rounded-xl bg-blue-700 flex items-center justify-center font-black text-white shadow-lg">JQ</div>
-      <h1 class="text-xs font-bold tracking-widest uppercase text-cyan-400">Jugend Quiz Platform</h1>
+      <div>
+        <h1 class="text-xs font-bold tracking-widest uppercase text-cyan-400">Jugend Quiz Platform</h1>
+        <p class="text-[11px] text-slate-400 hidden sm:block">Quiz „Allein Wohnen“</p>
+      </div>
     </div>
 
     <div class="flex items-center space-x-3">
@@ -30,7 +36,7 @@
       <!-- Anzeige, wenn EINGELOGGT -->
       <div th:if="${currentPlayer != null}" class="flex items-center space-x-3">
         <span class="text-xs text-cyan-400 font-semibold" th:text="'Hallo, ' + ${currentPlayer.username}">Hallo, Spieler</span>
-        
+
         <form th:action="@{/logout}" method="post" class="inline">
           <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}" />
           <button type="submit" class="px-3 py-1.5 bg-rose-600/80 hover:bg-rose-700 rounded-xl text-xs font-bold text-white transition-all">
@@ -48,49 +54,120 @@
     </div>
   </header>
 
-  <main class="max-w-xl mx-auto my-auto w-full p-8 rounded-3xl bg-slate-950/60 backdrop-blur-xl editorial-border editorial-glow space-y-6">
-    <div class="text-center space-y-2">
-      <h2 class="text-3xl font-extrabold text-white tracking-tight">
-        Willkommen<span th:if="${currentPlayer != null}" th:text="', ' + ${currentPlayer.username}"></span>!
-      </h2>
-      <p class="text-slate-400 text-xs">
-        <span th:if="${currentPlayer != null}">Du bist angemeldet und kannst direkt einer Lobby beitreten oder eine neue erstellen.</span>
-        <span th:if="${currentPlayer == null}">Melde dich an oder tritt direkt einer Lobby bei:</span>
-      </p>
-    </div>
+  <main class="max-w-2xl mx-auto my-auto w-full p-6 md:p-8 rounded-3xl bg-slate-950/65 backdrop-blur-xl editorial-border editorial-glow space-y-6">
 
-    <!-- Login/Signup Tabs nur anzeigen, wenn ausgeloggt -->
-    <div th:if="${currentPlayer == null}" class="grid grid-cols-2 gap-2 bg-slate-900/80 p-1.5 rounded-xl editorial-border text-xs font-bold">
-      <a th:href="@{/login}" href="/login" class="py-2.5 text-center rounded-lg text-white bg-blue-700 shadow-md transition-all">Einloggen</a>
-      <a th:href="@{/signup}" href="/signup" class="py-2.5 text-center rounded-lg text-slate-400 hover:text-white transition-all">Registrieren</a>
-    </div>
-
-    <!-- NEU: Eigene Lobby erstellen (wird nur angezeigt, wenn man eingeloggt ist) -->
-    <div th:if="${currentPlayer != null}" class="p-4 rounded-2xl bg-slate-900/90 editorial-border space-y-3">
-      <h3 class="text-xs font-bold uppercase tracking-wider text-cyan-400">Eigene Lobby erstellen</h3>
-      <p class="text-xs text-slate-400">Generiere einen neuen Raumcode, um das Quiz zu starten.</p>
-      <button type="button" id="btnCreateLobby" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 font-bold rounded-xl text-white text-xs transition-all shadow-lg">
-        Lobby Code generieren
-      </button>
-      <div id="lobbyCodeDisplay" class="hidden text-xs font-mono text-emerald-300 bg-emerald-950/50 p-2 rounded-xl text-center"></div>
-    </div>
-
-    <!-- Formular zum Beitreten -->
-    <form id="formJoin" class="space-y-4">
-      <div>
-        <label class="block text-xs uppercase tracking-wider text-slate-300 mb-1 font-semibold">Benutzername</label>
-        <input type="text" id="joinUsername" required
-               th:value="${currentPlayer != null} ? ${currentPlayer.username} : ''"
-               class="w-full bg-slate-900/90 border border-white/10 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-cyan-400">
+    <!-- ANSICHT 1: START / LOBBY -->
+    <section id="lobbyView" class="space-y-6">
+      <div class="text-center space-y-2">
+        <h2 class="text-3xl font-extrabold text-white tracking-tight">
+          Willkommen<span th:if="${currentPlayer != null}" th:text="', ' + ${currentPlayer.username}"></span>!
+        </h2>
+        <p class="text-slate-400 text-xs">
+          <span th:if="${currentPlayer != null}">Du bist angemeldet und kannst direkt einer Lobby beitreten oder eine neue erstellen.</span>
+          <span th:if="${currentPlayer == null}">Melde dich an oder tritt direkt einer Lobby bei:</span>
+        </p>
       </div>
-      <div>
-        <label class="block text-xs uppercase tracking-wider text-slate-300 mb-1 font-semibold">Lobby Code</label>
-        <input type="text" id="joinLobbyCode" required placeholder="z. B. QUIZ123" class="w-full bg-slate-900/90 border border-white/10 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-cyan-400">
-      </div>
-      <button type="submit" class="w-full py-3 bg-blue-700 hover:bg-blue-800 font-bold rounded-xl text-white shadow-lg transition-all">Beitreten</button>
-    </form>
 
-    <div id="outputBox" class="hidden"></div>
+      <!-- Login/Signup Tabs nur anzeigen, wenn ausgeloggt -->
+      <div th:if="${currentPlayer == null}" class="grid grid-cols-2 gap-2 bg-slate-900/80 p-1.5 rounded-xl editorial-border text-xs font-bold">
+        <a th:href="@{/login}" href="/login" class="py-2.5 text-center rounded-lg text-white bg-blue-700 shadow-md transition-all">Einloggen</a>
+        <a th:href="@{/signup}" href="/signup" class="py-2.5 text-center rounded-lg text-slate-400 hover:text-white transition-all">Registrieren</a>
+      </div>
+
+      <!-- Eigene Lobby erstellen (wird nur angezeigt, wenn man eingeloggt ist) -->
+      <div th:if="${currentPlayer != null}" class="p-4 rounded-2xl bg-slate-900/90 editorial-border space-y-3">
+        <h3 class="text-xs font-bold uppercase tracking-wider text-cyan-400">Eigene Lobby erstellen</h3>
+        <p class="text-xs text-slate-400">Generiere einen neuen Raumcode, um das Quiz zu starten.</p>
+        <button type="button" id="btnCreateLobby" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 font-bold rounded-xl text-white text-xs transition-all shadow-lg">
+          Lobby Code generieren
+        </button>
+        <div id="lobbyCodeDisplay" class="hidden text-xs font-mono text-emerald-300 bg-emerald-950/50 p-2.5 rounded-xl text-center"></div>
+      </div>
+
+      <!-- Formular zum Beitreten -->
+      <form id="formJoin" class="space-y-4">
+        <div>
+          <label class="block text-xs uppercase tracking-wider text-slate-300 mb-1 font-semibold">Benutzername</label>
+          <input type="text" id="joinUsername" required
+                 th:value="${currentPlayer != null} ? ${currentPlayer.username} : ''"
+                 class="w-full bg-slate-900/90 border border-white/10 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-cyan-400">
+        </div>
+        <div>
+          <label class="block text-xs uppercase tracking-wider text-slate-300 mb-1 font-semibold">Lobby Code</label>
+          <input type="text" id="joinLobbyCode" required placeholder="z. B. QUIZ123"
+                 class="w-full bg-slate-900/90 border border-white/10 rounded-xl px-4 py-3 text-sm text-white uppercase focus:outline-none focus:border-cyan-400">
+        </div>
+        <button type="submit" class="w-full py-3 bg-blue-700 hover:bg-blue-800 font-bold rounded-xl text-white shadow-lg transition-all">
+          Spielraum betreten
+        </button>
+      </form>
+    </section>
+
+    <!-- ANSICHT 2: SPIELRAUM (nach erfolgreichem Beitreten aktiv) -->
+    <section id="roomView" class="hidden space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/10">
+        <div class="space-y-1">
+          <div class="flex items-center gap-2">
+            <span class="text-[11px] font-bold uppercase tracking-widest text-cyan-400">Spielraum</span>
+            <span id="roomCodeBadge" class="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-cyan-950/90 text-cyan-300 border border-cyan-500/30">----</span>
+          </div>
+          <p id="roundBadge" class="text-sm font-bold text-white">Wartet auf Spielstart...</p>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <span id="scoreBadge" class="px-3 py-1.5 rounded-xl text-xs font-mono font-bold bg-emerald-950/80 text-emerald-300 border border-emerald-500/30">
+            Punkte: 0
+          </span>
+          <button type="button" id="btnLeaveRoom" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-white/10 transition-all">
+            Lobby verlassen
+          </button>
+        </div>
+      </div>
+
+      <!-- Spieler im Raum -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Spieler im Raum</span>
+          <span id="timerBadge" class="text-xs font-mono text-amber-300">Zeit: --s</span>
+        </div>
+        <div id="playersList" class="flex flex-wrap gap-2"></div>
+      </div>
+
+      <!-- Runden-Steuerung -->
+      <div class="grid grid-cols-2 gap-3">
+        <button type="button" id="btnStartGame" class="py-2.5 bg-cyan-600 hover:bg-cyan-700 font-bold rounded-xl text-white text-xs transition-all shadow-lg">
+          Spiel starten
+        </button>
+        <button type="button" id="btnNextRound" class="py-2.5 bg-indigo-600 hover:bg-indigo-700 font-bold rounded-xl text-white text-xs transition-all shadow-lg">
+          Nächste Runde
+        </button>
+      </div>
+
+      <!-- Aktuelle Quiz-Frage -->
+      <div id="questionBox" class="hidden p-5 rounded-2xl bg-slate-900/90 editorial-border space-y-4">
+        <div class="flex items-center justify-between gap-2">
+          <span id="questionCategory" class="px-2.5 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wider bg-amber-950/70 text-amber-300 border border-amber-500/20">
+            Allein Wohnen
+          </span>
+          <span id="questionMeta" class="text-[11px] font-mono text-slate-400"></span>
+        </div>
+
+        <h3 id="questionText" class="text-base md:text-lg font-bold text-white leading-snug"></h3>
+
+        <div id="answerOptions" class="grid grid-cols-1 gap-2.5"></div>
+
+        <div id="feedbackBox" class="hidden p-3 rounded-xl bg-slate-950/80 border border-cyan-500/20 text-xs text-slate-200 leading-relaxed"></div>
+      </div>
+
+      <!-- Live-Ticker / Event-Konsole -->
+      <div class="space-y-1.5">
+        <button type="button" id="btnToggleRaw" class="text-[11px] font-mono text-slate-400 hover:text-cyan-300 transition-colors">
+          Live-Events &amp; JSON ein-/ausblenden
+        </button>
+        <div id="outputBox" class="hidden"></div>
+      </div>
+    </section>
+
   </main>
 
   <footer class="text-center text-xs text-slate-500">© 2026 Jugend Quiz Platform</footer>

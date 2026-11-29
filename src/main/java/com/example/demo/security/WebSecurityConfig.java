@@ -19,7 +19,17 @@ public class WebSecurityConfig {
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/", "/signup", "/process_signup", "/css/**", "/js/**", "/*.jpg", "/api/game/**").permitAll()
+                .requestMatchers(
+                    "/",
+                    "/signup",
+                    "/process_signup",
+                    "/css/**",
+                    "/js/**",
+                    "/*.jpg",
+                    "/api/game/**",
+                    "/ws/**",
+                    "/websocket/**"
+                ).permitAll()
                 .anyRequest().authenticated()
             )
             .formLogin(login -> login

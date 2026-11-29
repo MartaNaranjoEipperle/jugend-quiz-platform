@@ -7,8 +7,8 @@ import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
 
 /**
- * Konfiguriert den WebSocket-Message-Broker für die Echtzeit-Kommunikation (Lobby & Spielablauf).
- * Nutzt das STOMP-Protokoll gemäß dem Architektur-Komponentendiagramm.
+ * Konfiguriert den STOMP-Message-Broker für die Echtzeit-Kommunikation
+ * (Lobby-Updates und Spielablauf) im Quiz "Allein Wohnen".
  */
 @Configuration
 @EnableWebSocketMessageBroker
@@ -16,15 +16,19 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     @Override
     public void configureMessageBroker(MessageBrokerRegistry config) {
-        // Präfix für Nachrichten, die an den Client gesendet werden (Topics)
-        config.enableSimpleBroker("/topic");
-        // Präfix für Nachrichten, die vom Client an den Server geschickt werden
+        // Topics für Broadcasts (z. B. Spielrunden) und Queues für gezielte Nachrichten
+        config.enableSimpleBroker("/topic", "/queue");
+        // Präfix für Nachrichten an Controller-Methoden (@MessageMapping)
         config.setApplicationDestinationPrefixes("/app");
+        // Präfix für nutzerspezifische Ziele
+        config.setUserDestinationPrefix("/user");
     }
 
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
-        // Der WebSocket-Endpunkt, zu dem sich der Frontend StompJS-Client verbindet
-        registry.addEndpoint("/ws-quiz").withSockJS();
+        // SockJS-Endpunkt passend zu new SockJS('/ws') im Frontend
+        registry.addEndpoint("/ws").withSockJS();
+        // Zusätzlicher Endpunkt für direkte WebSocket-/SockJS-Clients
+        registry.addEndpoint("/websocket").withSockJS();
     }
 }
