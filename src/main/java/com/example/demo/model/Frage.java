@@ -6,6 +6,7 @@ import java.util.List;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -31,11 +32,11 @@ public class Frage {
 
     private int zeitlimit = 20; // in Sekunden
 
-  @ManyToOne(optional = false, cascade = {CascadeType.PERSIST})
+    @ManyToOne(optional = false, cascade = {CascadeType.PERSIST}, fetch = FetchType.EAGER)
     @JoinColumn(name = "kategorie_id", nullable = false)
     private Kategorie kategorie;
 
-    @OneToMany(mappedBy = "frage", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OneToMany(mappedBy = "frage", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
     private List<Antwortoption> optionen = new ArrayList<>();
 
     public Frage() {}

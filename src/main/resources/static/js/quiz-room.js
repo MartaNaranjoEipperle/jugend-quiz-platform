@@ -1,10 +1,15 @@
 const QuizRoom = (() => {
+  const MIN_PLAYERS = 2;
+
   let cachedQuestions = [];
   let currentQuestion = null;
   let currentQuestionId = null;
+  let lastRenderedQuestionKey = null;
   let questionShownAt = null;
   let timerInterval = null;
   let activePlayers = new Set();
+  let currentUsername = null;
+  let hostUsername = null;
   let roundCount = 0;
   let localPoints = 0;
   let answeredCount = 0;
@@ -12,6 +17,7 @@ const QuizRoom = (() => {
   let roundHistory = [];
   let selectedCategory = null;
   let gameActive = false;
+  let onStateChangedCallback = null;
 
   async function preloadQuestions(apiBase) {
     try {
@@ -27,7 +33,7 @@ const QuizRoom = (() => {
     }
   }
 
- function getCategories() {
+  function getCategories() {
     const names = new Set();
     cachedQuestions.forEach((q) => {
       const name = q.kategorie?.name || q.category;
@@ -41,17 +47,64 @@ const QuizRoom = (() => {
     return [
       'Miete & Wohnung',
       'Haushalt & Finanzen',
-      'Ernährung & Kochen',
       'Recht & Pflichten',
-      'Alltag & Energie',
-      'Gesundheit & Hilfe',
-      'Sicherheit & Notfälle'
+      'Ernährung & Kochen',
+      'Gesundheit & Hilfe'
     ];
   }
 
-  function setSelectedCategory(category) {
+  function setOnStateChanged(cb) {
+    onStateChangedCallback = cb;
+  }
+
+  function notifyStateChanged() {
+    if (typeof onStateChangedCallback === 'function') {
+      onStateChangedCallback({
+        selectedCategory,
+        amIHost: isLocalUserHost(),
+        hostUsername,
+        playerCount: activePlayers.size,
+        hasEnoughPlayers: hasEnoughPlayers(),
+        gameActive
+      });
+    }
+  }
+
+  function isLocalUserHost() {
+    if (!currentUsername) return false;
+    if (!hostUsername) return true;
+    return currentUsername.trim().toLowerCase() === hostUsername.trim().toLowerCase();
+  }
+
+  function hasEnoughPlayers() {
+    return activePlayers.size >= MIN_PLAYERS;
+  }
+
+  function isGameActive() {
+    return gameActive;
+  }
+
+  function getPlayerCount() {
+    return activePlayers.size;
+  }
+
+  function setHost(newHost) {
+    if (typeof newHost === 'string' && newHost.trim().length > 0) {
+      hostUsername = newHost.trim();
+      renderPlayers();
+      syncControls();
+      notifyStateChanged();
+    }
+  }
+
+  function setSelectedCategory(category, broadcast = true) {
+    if (gameActive) return;
+    if (broadcast && !isLocalUserHost()) {
+      return;
+    }
     selectedCategory = category;
     syncControls();
+    notifyStateChanged();
   }
 
   function getSelectedCategory() {
@@ -61,11 +114,38 @@ const QuizRoom = (() => {
   function syncControls() {
     const btnStartGame = document.getElementById('btnStartGame');
     const btnNextRound = document.getElementById('btnNextRound');
+    const roundBadge = document.getElementById('roundBadge');
+    const amIHost = isLocalUserHost();
+    const enoughPlayers = hasEnoughPlayers();
+
+    if (!gameActive && roundBadge) {
+      if (!enoughPlayers) {
+        roundBadge.innerText = amIHost
+          ? 'Du bist noch alleine im Raum – warte auf mindestens 1 weiteren Spieler…'
+          : `Warte auf weitere Spieler (aktuell ${activePlayers.size}/${MIN_PLAYERS})…`;
+      } else if (amIHost) {
+        roundBadge.innerText = `Alle bereit (${activePlayers.size} Spieler) – wähle eine Kategorie und starte!`;
+      } else {
+        const hostLabel = hostUsername || 'der Host';
+        roundBadge.innerText = `Host ist ${hostLabel} – nur der Host darf Kategorie wählen & starten`;
+      }
+    }
 
     if (btnStartGame) {
       if (gameActive) {
         btnStartGame.classList.add('hidden');
         btnStartGame.disabled = true;
+      } else if (!amIHost) {
+        btnStartGame.classList.remove('hidden');
+        btnStartGame.disabled = true;
+        btnStartGame.classList.add('opacity-50', 'cursor-not-allowed');
+        const hostLabel = hostUsername || 'Host';
+        btnStartGame.innerText = `Nur Host (${hostLabel}) darf starten`;
+      } else if (!enoughPlayers) {
+        btnStartGame.classList.remove('hidden');
+        btnStartGame.disabled = true;
+        btnStartGame.classList.add('opacity-50', 'cursor-not-allowed');
+        btnStartGame.innerText = 'Du bist noch alleine – warte auf anderen Spieler (1/2)';
       } else if (selectedCategory) {
         btnStartGame.classList.remove('hidden');
         btnStartGame.disabled = false;
@@ -78,7 +158,7 @@ const QuizRoom = (() => {
         btnStartGame.classList.remove('hidden');
         btnStartGame.disabled = true;
         btnStartGame.classList.add('opacity-50', 'cursor-not-allowed');
-        btnStartGame.innerText = 'Erst Kategorie wählen';
+        btnStartGame.innerText = 'Erst Kategorie wählen (Du bist Host)';
       }
     }
 
@@ -110,6 +190,7 @@ const QuizRoom = (() => {
     roundHistory = [];
     currentQuestion = null;
     currentQuestionId = null;
+    lastRenderedQuestionKey = null;
     questionShownAt = null;
 
     const scoreBadge = document.getElementById('scoreBadge');
@@ -120,17 +201,17 @@ const QuizRoom = (() => {
     const lobbyView = document.getElementById('lobbyView');
     const roomView = document.getElementById('roomView');
     const roomCodeBadge = document.getElementById('roomCodeBadge');
-    const roundBadge = document.getElementById('roundBadge');
     const timerBadge = document.getElementById('timerBadge');
 
     gameActive = false;
     selectedCategory = null;
+    currentUsername = username || 'Spieler';
+    hostUsername = null;
     resetRunStats();
 
     if (lobbyView) lobbyView.classList.add('hidden');
     if (roomView) roomView.classList.remove('hidden');
     if (roomCodeBadge) roomCodeBadge.innerText = lobbyCode;
-    if (roundBadge) roundBadge.innerText = 'Bitte zuerst eine Kategorie wählen';
     if (timerBadge) timerBadge.innerText = 'Zeit: 0s';
 
     activePlayers = new Set();
@@ -139,12 +220,15 @@ const QuizRoom = (() => {
     }
 
     syncControls();
+    notifyStateChanged();
   }
 
   function leaveRoom() {
     stopTimer();
     gameActive = false;
     selectedCategory = null;
+    currentUsername = null;
+    hostUsername = null;
     resetRunStats();
     activePlayers.clear();
 
@@ -161,19 +245,44 @@ const QuizRoom = (() => {
     syncControls();
   }
 
-  function addPlayer(name) {
-    if (!name) return;
-    activePlayers.add(name);
+  function renderPlayers() {
     const list = document.getElementById('playersList');
     if (!list) return;
 
     list.innerHTML = '';
     activePlayers.forEach((player) => {
+      const isPlayerHost = hostUsername && player.toLowerCase() === hostUsername.toLowerCase();
+      const isMe = currentUsername && player.toLowerCase() === currentUsername.toLowerCase();
+
       const chip = document.createElement('span');
-      chip.className = 'px-3 py-1 rounded-full text-xs font-semibold bg-blue-950/80 text-cyan-200 border border-cyan-400/25';
-      chip.innerText = player;
+      chip.className = isPlayerHost
+        ? 'px-3 py-1 rounded-full text-xs font-bold bg-amber-500/20 text-amber-200 border border-amber-400/50'
+        : 'px-3 py-1 rounded-full text-xs font-semibold bg-blue-950/80 text-cyan-200 border border-cyan-400/25';
+
+      let text = player;
+      if (isPlayerHost) text += ' · Host';
+      if (isMe) text += ' (Du)';
+      chip.innerText = text;
       list.appendChild(chip);
     });
+  }
+
+  function addPlayer(name) {
+    if (!name) return;
+    activePlayers.add(name);
+    renderPlayers();
+    syncControls();
+    notifyStateChanged();
+  }
+
+  function syncPlayers(playersArray) {
+    if (!Array.isArray(playersArray) || playersArray.length === 0) return;
+    playersArray.forEach((p) => {
+      if (p) activePlayers.add(p);
+    });
+    renderPlayers();
+    syncControls();
+    notifyStateChanged();
   }
 
   function startRoundStopwatch() {
@@ -233,10 +342,88 @@ const QuizRoom = (() => {
     return finalScore;
   }
 
+  function extractRankingEntries(event, localTotalPoints) {
+    const byName = new Map();
+
+    const addEntry = (name, score) => {
+      if (!name || typeof name !== 'string') return;
+      const cleanName = name.trim();
+      if (!cleanName) return;
+      const numericScore = typeof score === 'number' && !Number.isNaN(score) ? score : 0;
+      const key = cleanName.toLowerCase();
+      if (!byName.has(key) || numericScore > byName.get(key).score) {
+        byName.set(key, { name: cleanName, score: numericScore });
+      }
+    };
+
+    if (event && typeof event.payload === 'string') {
+      const trimmed = event.payload.trim();
+      if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+        let parsed = null;
+        try {
+          parsed = JSON.parse(trimmed);
+        } catch (_) {
+          const inner = trimmed.slice(1, -1).trim();
+          if (inner.length > 0) {
+            parsed = {};
+            inner.split(',').forEach((pair) => {
+              const parts = pair.split('=');
+              if (parts.length === 2) {
+                const k = parts[0].trim();
+                const v = Number(parts[1].trim());
+                if (k && !Number.isNaN(v)) {
+                  parsed[k] = v;
+                }
+              }
+            });
+          }
+        }
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          Object.entries(parsed).forEach(([playerName, pts]) => {
+            addEntry(playerName, Number(pts));
+          });
+        }
+      }
+    }
+
+    if (event && Array.isArray(event.players)) {
+      event.players.forEach((p) => {
+        if (typeof p === 'string') {
+          addEntry(p, 0);
+        } else if (p && typeof p === 'object') {
+          addEntry(p.username || p.name, p.score ?? p.points ?? 0);
+        }
+      });
+    }
+
+    activePlayers.forEach((playerName) => {
+      if (!byName.has(playerName.toLowerCase())) {
+        addEntry(playerName, 0);
+      }
+    });
+
+    if (currentUsername) {
+      const meKey = currentUsername.toLowerCase();
+      const existingMe = byName.get(meKey);
+      const bestMeScore = Math.max(
+        localTotalPoints,
+        typeof event?.score === 'number' ? event.score : 0,
+        existingMe ? existingMe.score : 0
+      );
+      addEntry(currentUsername, bestMeScore);
+    }
+
+    const entries = [];
+    byName.forEach((val) => entries.push(val));
+    entries.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+    return entries;
+  }
+
   function renderGameFinished(event) {
     stopTimer();
     gameActive = false;
     currentQuestionId = null;
+    lastRenderedQuestionKey = null;
     syncControls();
 
     const questionBox = document.getElementById('questionBox');
@@ -248,10 +435,11 @@ const QuizRoom = (() => {
     const timerBadge = document.getElementById('timerBadge');
 
     const totalPoints = updateScoreDisplay(event.score);
+    const rankingEntries = extractRankingEntries(event, totalPoints);
 
     if (timerBadge) timerBadge.innerText = 'Fertig';
     if (questionBox) questionBox.classList.remove('hidden');
-    if (questionCategory) questionCategory.innerText = 'Auswertung';
+    if (questionCategory) questionCategory.innerText = 'Ranking & Auswertung';
     if (questionMeta) {
       questionMeta.innerText = `${roundCount} Runden · ${correctCount}/${answeredCount} richtig`;
     }
@@ -261,6 +449,42 @@ const QuizRoom = (() => {
 
     if (optionsEl) {
       optionsEl.innerHTML = '';
+
+      const rankingSection = document.createElement('div');
+      rankingSection.className = 'p-3.5 rounded-2xl bg-slate-950/90 border border-cyan-400/30 space-y-2';
+
+      const rankingTitle = document.createElement('div');
+      rankingTitle.className = 'text-xs font-bold uppercase tracking-wider text-cyan-300';
+      rankingTitle.innerText = 'Ranking im Raum';
+      rankingSection.appendChild(rankingTitle);
+
+      rankingEntries.forEach((entry, idx) => {
+        const isMe = currentUsername && entry.name.toLowerCase() === currentUsername.toLowerCase();
+        const row = document.createElement('div');
+        row.className = isMe
+          ? 'flex items-center justify-between px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-400/40 text-xs font-bold text-amber-200'
+          : 'flex items-center justify-between px-3 py-2 rounded-xl bg-slate-900/90 border border-white/10 text-xs font-semibold text-slate-200';
+
+        const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
+        const left = document.createElement('span');
+        left.innerText = `${medal} ${entry.name}${isMe ? ' (Du)' : ''}`;
+
+        const right = document.createElement('span');
+        right.className = 'font-mono text-emerald-300';
+        right.innerText = `${entry.score} Pkt`;
+
+        row.appendChild(left);
+        row.appendChild(right);
+        rankingSection.appendChild(row);
+      });
+
+      optionsEl.appendChild(rankingSection);
+
+      const ownHeader = document.createElement('div');
+      ownHeader.className = 'text-xs font-bold uppercase tracking-wider text-slate-400 pt-2';
+      ownHeader.innerText = 'Deine beantworteten Fragen';
+      optionsEl.appendChild(ownHeader);
+
       if (roundHistory.length > 0) {
         roundHistory.forEach((item, idx) => {
           const row = document.createElement('div');
@@ -299,13 +523,18 @@ const QuizRoom = (() => {
 
           optionsEl.appendChild(row);
         });
+      } else {
+        const emptyHint = document.createElement('p');
+        emptyHint.className = 'text-xs text-slate-400';
+        emptyHint.innerText = 'Keine eigenen Antworten in dieser Runde erfasst.';
+        optionsEl.appendChild(emptyHint);
       }
     }
 
     if (feedbackBox) {
       feedbackBox.classList.remove('hidden');
       feedbackBox.innerText =
-        'Richtige Antwort: 100 Punkte minus benötigte Sekunden (mindestens 10 Punkte). Kein Zeitlimit – jede Runde zählt neu ab 0s.';
+        'Richtige Antwort: 100 Punkte minus benötigte Sekunden (mindestens 10 Punkte).';
     }
   }
 
@@ -319,14 +548,17 @@ const QuizRoom = (() => {
 
     if (!q || !questionBox || !questionEl || !optionsEl) return;
 
+    const qText = q.fragetext || q.questionText || q.text || '';
+    const renderKey = `${roundCount}-${q.id ?? qText}`;
+    if (lastRenderedQuestionKey === renderKey) {
+      return;
+    }
+    lastRenderedQuestionKey = renderKey;
+
     currentQuestion = q;
     currentQuestionId = q.id ?? null;
 
     questionBox.classList.remove('hidden');
-    if (feedbackBox) {
-      feedbackBox.classList.add('hidden');
-      feedbackBox.innerText = '';
-    }
 
     if (categoryEl) {
       categoryEl.innerText = q.kategorie?.name || q.category || 'Allein Wohnen';
@@ -334,9 +566,15 @@ const QuizRoom = (() => {
     if (metaEl) {
       metaEl.innerText = roundCount > 0 ? `Runde ${roundCount} · Ohne Zeitlimit` : 'Ohne Zeitlimit';
     }
-    questionEl.innerText = q.fragetext || q.questionText || q.text || '';
+    questionEl.innerText = qText;
 
-    const options = q.optionen || q.options || q.answerOptions || [];
+    const rawOptions = q.optionen || q.options || q.answerOptions || [];
+    const options = [...rawOptions];
+    for (let i = options.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [options[i], options[j]] = [options[j], options[i]];
+    }
+
     optionsEl.innerHTML = '';
 
     if (options.length === 0) {
@@ -346,6 +584,11 @@ const QuizRoom = (() => {
       optionsEl.appendChild(hint);
       startRoundStopwatch();
       return;
+    }
+
+    if (feedbackBox) {
+      feedbackBox.classList.add('hidden');
+      feedbackBox.innerText = '';
     }
 
     const letters = ['A', 'B', 'C', 'D'];
@@ -381,7 +624,7 @@ const QuizRoom = (() => {
         }
 
         roundHistory.push({
-          question: q.fragetext || q.questionText || q.text || 'Frage',
+          question: qText || 'Frage',
           chosenText: optionText,
           isCorrect,
           points,
@@ -408,7 +651,7 @@ const QuizRoom = (() => {
               : `Antwort nach ${secondsUsed}s gesendet. `;
           feedbackBox.innerText = q.erklaerung
             ? `${prefix}${q.erklaerung}`
-            : `${prefix}Klicke auf „Nächste Runde“.`;
+            : `${prefix}In die nächste Runde geht es, sobald alle geantwortet haben.`;
         }
 
         if (typeof onSelectAnswer === 'function') {
@@ -428,6 +671,21 @@ const QuizRoom = (() => {
     }
     if (!event || typeof event !== 'object') return;
 
+    if (event.type === 'GAME_STARTED') {
+      gameActive = true;
+      resetRunStats();
+      roundCount = 1;
+    } else if (event.type === 'NEXT_ROUND') {
+      gameActive = true;
+      roundCount += 1;
+    }
+
+    if (event.host) {
+      setHost(event.host);
+    }
+    if (Array.isArray(event.players)) {
+      syncPlayers(event.players);
+    }
     if (event.sender) {
       addPlayer(event.sender);
     }
@@ -439,6 +697,38 @@ const QuizRoom = (() => {
       updateScoreDisplay(event.score);
     }
 
+    if (event.type === 'CATEGORY_SELECTED') {
+      selectedCategory = event.payload || null;
+      syncControls();
+      notifyStateChanged();
+      return;
+    }
+
+    if (
+      event.type === 'NOT_HOST' ||
+      event.type === 'NOT_ENOUGH_PLAYERS' ||
+      event.type === 'WAITING_FOR_ANSWERS'
+    ) {
+      if (feedbackBox && event.payload) {
+        feedbackBox.classList.remove('hidden');
+        feedbackBox.innerText = event.payload;
+      }
+      return;
+    }
+
+    if (event.type === 'ANSWER_SUBMITTED') {
+      if (feedbackBox && typeof event.totalPlayers === 'number' && event.totalPlayers > 0) {
+        feedbackBox.classList.remove('hidden');
+        const currentText = feedbackBox.innerText ? `${feedbackBox.innerText} · ` : '';
+        if (event.answeredCount >= event.totalPlayers) {
+          feedbackBox.innerText = `${currentText}Alle ${event.totalPlayers}/${event.totalPlayers} Spieler haben geantwortet – ihr könnt jetzt auf „Nächste Runde“ klicken!`;
+        } else {
+          feedbackBox.innerText = `${currentText}Antworten im Raum: ${event.answeredCount}/${event.totalPlayers} (nächste Runde erst, wenn alle gedrückt haben).`;
+        }
+      }
+      return;
+    }
+
     if (event.type === 'GAME_FINISHED' || event.type === 'GAME_OVER' || event.type === 'GAME_ENDED') {
       if (roundBadge) roundBadge.innerText = 'Quiz beendet!';
       renderGameFinished(event);
@@ -446,13 +736,12 @@ const QuizRoom = (() => {
     }
 
     if (event.type === 'GAME_STARTED') {
-      gameActive = true;
-      resetRunStats();
-      roundCount = 1;
       syncControls();
+      notifyStateChanged();
       if (roundBadge) roundBadge.innerText = 'Runde 1 – Spiel gestartet';
     } else if (event.type === 'NEXT_ROUND') {
-      roundCount += 1;
+      syncControls();
+      notifyStateChanged();
       if (roundBadge) roundBadge.innerText = `Runde ${roundCount}`;
     }
 
@@ -469,15 +758,17 @@ const QuizRoom = (() => {
       } else if (event.type === 'NEXT_ROUND') {
         renderGameFinished(event);
       }
-    } else if (event.type === 'PLAYER_JOINED' && event.payload && feedbackBox) {
-      feedbackBox.classList.remove('hidden');
-      feedbackBox.innerText = event.payload;
     }
   }
 
   return {
     preloadQuestions,
     getCategories,
+    setOnStateChanged,
+    isLocalUserHost,
+    hasEnoughPlayers,
+    isGameActive,
+    getPlayerCount,
     setSelectedCategory,
     getSelectedCategory,
     enterRoom,

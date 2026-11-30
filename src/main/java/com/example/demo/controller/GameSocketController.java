@@ -1,6 +1,9 @@
 package com.example.demo.controller;
 
 import java.security.Principal;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 import org.springframework.messaging.handler.annotation.DestinationVariable;
 import org.springframework.messaging.handler.annotation.MessageMapping;
@@ -17,6 +20,7 @@ import com.example.demo.service.GameService;
 @Controller
 public class GameSocketController {
 
+    private static final int MIN_PLAYERS_TO_START = 2;
     private final GameService gameService;
 
     public GameSocketController(GameService gameService) {
@@ -25,13 +29,20 @@ public class GameSocketController {
 
     @MessageMapping("/lobby/{lobbyCode}")
     @SendTo("/topic/lobby/{lobbyCode}")
-    public GameEventMessage handleLobbyJoin(
+    public GameEventMessage handleLobbyEvent(
             @DestinationVariable("lobbyCode") String lobbyCode,
             @Payload GameEventMessage message,
             Principal principal) {
-        if (principal != null && (message.getSender() == null || message.getSender().isBlank())) {
-            message.setSender(principal.getName());
-        }
+        String sender = (principal != null && (message.getSender() == null || message.getSender().isBlank()))
+                ? principal.getName()
+                : message.getSender();
+        message.setSender(sender);
+
+        String host = gameService.getOrResolveHost(lobbyCode, sender);
+        List<String> players = gameService.getLobbyPlayerNames(lobbyCode);
+        message.setHost(host);
+        message.setPlayers(players);
+        message.setTotalPlayers(players.size());
         return message;
     }
 
@@ -46,10 +57,28 @@ public class GameSocketController {
                 : move.getSender();
         move.setSender(sender);
 
+        String host = gameService.getOrResolveHost(lobbyCode, sender);
+        move.setHost(host);
+
         String type = move.getType() != null ? move.getType() : "";
 
         switch (type) {
             case "START_GAME" -> {
+                if (!gameService.isHost(lobbyCode, sender)) {
+                    move.setType("NOT_HOST");
+                    move.setPayload("Nur Host " + host + " darf die Kategorie wählen und das Spiel starten.");
+                    return move;
+                }
+
+                List<String> lobbyPlayers = gameService.getLobbyPlayerNames(lobbyCode);
+                if (lobbyPlayers.size() < MIN_PLAYERS_TO_START) {
+                    move.setType("NOT_ENOUGH_PLAYERS");
+                    move.setPlayers(lobbyPlayers);
+                    move.setTotalPlayers(lobbyPlayers.size());
+                    move.setPayload("Du bist noch alleine im Raum – warte auf mindestens einen weiteren Spieler (mind. 2 Spieler erforderlich).");
+                    return move;
+                }
+
                 String requestedCategory = move.getPayload() != null && !move.getPayload().isBlank()
                         ? move.getPayload().trim()
                         : "PROFI";
@@ -59,9 +88,16 @@ public class GameSocketController {
                 int rundenAnzahl = isProfi ? 20 : 10;
 
                 Runde ersteRunde = gameService.startGame(lobbyCode, requestedCategory, rundenAnzahl);
+                ActiveGameState state = gameService.getActiveGameState(lobbyCode);
+
                 move.setType("GAME_STARTED");
                 move.setQuestionId(ersteRunde.getFrage().getId());
                 move.setPayload(ersteRunde.getFrage().getFragetext());
+                if (state != null) {
+                    move.setPlayers(state.getSpielerNamen());
+                    move.setAnsweredCount(0);
+                    move.setTotalPlayers(state.getSpielerNamen().size());
+                }
             }
             case "SUBMIT_ANSWER" -> {
                 GegebeneAntwort bewertet = gameService.submitAnswer(
@@ -70,26 +106,70 @@ public class GameSocketController {
                         move.getAnswerOptionId(),
                         move.getResponseTimeMs()
                 );
+                ActiveGameState state = gameService.getActiveGameState(lobbyCode);
                 move.setType("ANSWER_SUBMITTED");
                 move.setPayload("richtig=" + bewertet.isRichtig() + ", punkte=" + bewertet.getPunkte());
+                if (state != null) {
+                    move.setPlayers(state.getSpielerNamen());
+                    move.setAnsweredCount(state.getAnzahlAntwortenInAktuellerRunde());
+                    move.setTotalPlayers(state.getSpielerNamen().size());
+                }
             }
             case "NEXT_ROUND" -> {
+                ActiveGameState currentState = gameService.getActiveGameState(lobbyCode);
+                if (currentState != null && !currentState.habenAlleGeantwortet()) {
+                    int beantwortet = currentState.getAnzahlAntwortenInAktuellerRunde();
+                    int gesamt = currentState.getSpielerNamen().size();
+                    move.setType("WAITING_FOR_ANSWERS");
+                    move.setAnsweredCount(beantwortet);
+                    move.setTotalPlayers(gesamt);
+                    move.setPayload("In die nächste Runde kommst du erst, wenn alle eine Antwort gedrückt haben ("
+                            + beantwortet + "/" + gesamt + " haben geantwortet).");
+                    return move;
+                }
+
                 Runde naechste = gameService.nextRoundOrFinish(lobbyCode);
+                ActiveGameState updatedState = gameService.getActiveGameState(lobbyCode);
+
                 if (naechste != null) {
                     move.setType("NEXT_ROUND");
                     move.setQuestionId(naechste.getFrage().getId());
                     move.setPayload(naechste.getFrage().getFragetext());
+                    if (updatedState != null) {
+                        move.setPlayers(updatedState.getSpielerNamen());
+                        move.setAnsweredCount(0);
+                        move.setTotalPlayers(updatedState.getSpielerNamen().size());
+                    }
                 } else {
-                    ActiveGameState state = gameService.getActiveGameState(lobbyCode);
                     move.setType("GAME_FINISHED");
-                    move.setPayload(state != null ? state.getPunktestand().toString() : "Spiel beendet");
+                    if (updatedState != null) {
+                        move.setPlayers(updatedState.getSpielerNamen());
+                        move.setPayload(formatScoresJson(updatedState.getPunktestand()));
+                    } else {
+                        move.setPayload("{}");
+                    }
+                    gameService.cleanupFinishedGame(lobbyCode);
                 }
             }
             default -> {
-                // Unbekannte oder reine Info-Events direkt durchreichen
+                // Reine Info-/Chat-Events direkt durchreichen
             }
         }
 
         return move;
+    }
+
+    private String formatScoresJson(Map<String, Integer> scores) {
+        if (scores == null || scores.isEmpty()) {
+            return "{}";
+        }
+        return scores.entrySet().stream()
+                .map(e -> "\"" + escapeJson(e.getKey()) + "\":" + e.getValue())
+                .collect(Collectors.joining(",", "{", "}"));
+    }
+
+    private String escapeJson(String value) {
+        if (value == null) return "";
+        return value.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 }

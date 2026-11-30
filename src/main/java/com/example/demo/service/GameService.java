@@ -31,6 +31,8 @@ public class GameService {
 
     // Aktive Spiele im RAM, Schlüssel = lobbyCode
     private final Map<String, ActiveGameState> activeGames = new ConcurrentHashMap<>();
+    // Host pro Lobby, Schlüssel = lobbyCode, Wert = username des Hosts
+    private final Map<String, String> lobbyHosts = new ConcurrentHashMap<>();
 
     public GameService(LobbyRepository lobbyRepository,
                        PlayerRepository playerRepository,
@@ -89,7 +91,49 @@ public class GameService {
         if (!lobby.getPlayers().contains(player)) {
             lobby.addPlayer(player);
         }
+
+        // Der erste Spieler in der Lobby wird automatisch Host
+        if (lobby.getPlayers().size() == 1 || !lobbyHosts.containsKey(lobbyCode)) {
+            lobbyHosts.putIfAbsent(lobbyCode, username);
+        }
+
         return playerRepository.save(player);
+    }
+
+    @Transactional(readOnly = true)
+    public String getOrResolveHost(String lobbyCode, String fallbackUsername) {
+        String existing = lobbyHosts.get(lobbyCode);
+        if (existing != null && !existing.isBlank()) {
+            return existing;
+        }
+        Lobby lobby = lobbyRepository.findByLobbyCode(lobbyCode).orElse(null);
+        if (lobby != null && !lobby.getPlayers().isEmpty()) {
+            String firstPlayer = lobby.getPlayers().get(0).getUsername();
+            lobbyHosts.put(lobbyCode, firstPlayer);
+            return firstPlayer;
+        }
+        if (fallbackUsername != null && !fallbackUsername.isBlank()) {
+            lobbyHosts.put(lobbyCode, fallbackUsername);
+            return fallbackUsername;
+        }
+        return null;
+    }
+
+    @Transactional(readOnly = true)
+    public List<String> getLobbyPlayerNames(String lobbyCode) {
+        Lobby lobby = lobbyRepository.findByLobbyCode(lobbyCode).orElse(null);
+        if (lobby == null) {
+            return List.of();
+        }
+        return lobby.getPlayers().stream()
+                .map(Player::getUsername)
+                .toList();
+    }
+
+    public boolean isHost(String lobbyCode, String username) {
+        if (username == null || username.isBlank()) return false;
+        String host = getOrResolveHost(lobbyCode, username);
+        return host != null && host.equalsIgnoreCase(username.trim());
     }
 
     /**
@@ -144,7 +188,8 @@ public class GameService {
                 .map(Player::getUsername)
                 .toList();
 
-        ActiveGameState gameState = new ActiveGameState(lobbyCode, ausgewaehlteFragen, usernames);
+        String host = getOrResolveHost(lobbyCode, usernames.isEmpty() ? null : usernames.get(0));
+        ActiveGameState gameState = new ActiveGameState(lobbyCode, host, ausgewaehlteFragen, usernames);
         Runde ersteRunde = gameState.naechsteRunde();
         activeGames.put(lobbyCode, gameState);
 
@@ -205,13 +250,13 @@ public class GameService {
 
         Runde naechste = gameState.naechsteRunde();
         if (naechste == null) {
-            finishGame(lobbyCode, gameState);
+            persistEndScores(lobbyCode, gameState);
         }
         return naechste;
     }
 
     @Transactional
-    protected void finishGame(String lobbyCode, ActiveGameState gameState) {
+    protected void persistEndScores(String lobbyCode, ActiveGameState gameState) {
         Lobby lobby = lobbyRepository.findByLobbyCode(lobbyCode).orElse(null);
         if (lobby != null) {
             for (Player player : lobby.getPlayers()) {
@@ -222,7 +267,11 @@ public class GameService {
             lobby.setStatus(Lobby.LobbyStatus.FINISHED);
             lobbyRepository.save(lobby);
         }
+    }
+
+    public void cleanupFinishedGame(String lobbyCode) {
         activeGames.remove(lobbyCode);
+        lobbyHosts.remove(lobbyCode);
     }
 
     public ActiveGameState getActiveGameState(String lobbyCode) {
