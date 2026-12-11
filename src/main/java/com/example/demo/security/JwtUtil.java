@@ -9,11 +9,17 @@ import javax.crypto.SecretKey;
 import java.util.Date;
 
 @Component
+/**
+ * Erzeugt und prüft JSON Web Tokens für den REST-Login. Das Signaturgeheimnis kann über die
+ * Umgebungsvariable {@code JWT_SECRET} gesetzt werden (Standardwert nur für lokale Entwicklung).
+ */
 public class JwtUtil {
 
     // Ein sicherer geheimer Schlüssel für JWT (mindestens 256 Bit)
-    private final String SECRET_STRING = "meinSuperGeheimesQuizGeheimSchluesselDasLangeGenugIst2026!";
-    private final SecretKey key = Keys.hmacShaKeyFor(SECRET_STRING.getBytes());
+    // Aus der Umgebungsvariable JWT_SECRET; der Standardwert dient nur der lokalen Entwicklung.
+    private static final String DEFAULT_SECRET = "meinSuperGeheimesQuizGeheimSchluesselDasLangeGenugIst2026!";
+    private final SecretKey key = Keys.hmacShaKeyFor(
+            System.getenv().getOrDefault("JWT_SECRET", DEFAULT_SECRET).getBytes());
 
     // Token für einen Spieler generieren (gültig für 24 Stunden)
     public String generateToken(String email) {

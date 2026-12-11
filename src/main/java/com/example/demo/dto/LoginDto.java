@@ -1,5 +1,8 @@
 package com.example.demo.dto;
 
+/**
+ * Eingabedaten für den Login per REST ({@code POST /api/users/login}).
+ */
 public class LoginDto {
     private String email;
     private String password;

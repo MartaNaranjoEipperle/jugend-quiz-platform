@@ -5,6 +5,10 @@ import jakarta.persistence.*;
 
 @Entity
 @Table(name = "players")
+/**
+ * Registrierter Spieler. Das Passwort wird nur als BCrypt-Hash gespeichert; {@code score} ist
+ * der über alle Partien aufsummierte Gesamtscore (Grundlage der Highscore-Liste).
+ */
 public class Player {
 
     @Id

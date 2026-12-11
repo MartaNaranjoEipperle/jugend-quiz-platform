@@ -8,6 +8,10 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 
 @Configuration
+/**
+ * Spring-Security-Konfiguration: Formular-Login (Session), BCrypt-Passwort-Hashing,
+ * öffentliche Endpunkte und CSRF-Ausnahmen für die REST-Schnittstellen.
+ */
 public class WebSecurityConfig {
 
     @Bean
@@ -18,6 +22,7 @@ public class WebSecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
+            .csrf(csrf -> csrf.ignoringRequestMatchers("/api/game/**", "/api/lobbies/**", "/api/users/**"))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(
                     "/",
@@ -27,6 +32,8 @@ public class WebSecurityConfig {
                     "/js/**",
                     "/*.jpg",
                     "/api/game/**",
+                    "/api/lobbies/**",
+                    "/api/users/**",
                     "/ws/**",
                     "/websocket/**"
                 ).permitAll()

@@ -1,5 +1,7 @@
 package com.example.demo.controller;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -11,11 +13,15 @@ import com.example.demo.security.CustomUserDetails;
 import com.example.demo.service.GameService;
 
 /**
- * View-Controller zur Steuerung der Thymeleaf-basierten Benutzeroberfläche (HTML-Seiten).
- * Verwaltet die Routen für Startseite, Login-Formular und Registrierungsprozesse.
+ * Liefert die Thymeleaf-Seiten (HTML) für den Browser. Die Formular-Registrierung
+ * ({@code /process_signup}) ruft dieselbe Service-Methode auf wie der REST-Endpunkt
+ * {@code POST /api/users/register} (UserController), antwortet aber mit einer Seite
+ * bzw. einem Redirect statt mit JSON.
  */
 @Controller
 public class ViewController {
+
+    private static final Logger log = LoggerFactory.getLogger(ViewController.class);
 
     private final GameService gameService;
 
@@ -23,11 +29,7 @@ public class ViewController {
         this.gameService = gameService;
     }
 
-    /**
-     * Liefert die Startseite der Anwendung aus.
-     * 
-     * @return Name des Thymeleaf-Templates ("index").
-     */
+    /** Startseite (Lobby-Ansicht). */
     @GetMapping("/")
     public String showHomepage(@AuthenticationPrincipal CustomUserDetails userDetails, Model model) {
         if (userDetails != null) {
@@ -36,40 +38,25 @@ public class ViewController {
         return "index";
     }
 
-    /**
-     * Zeigt das Anmeldeformular für bestehende Benutzer an.
-     * 
-     * @return Name des Thymeleaf-Templates ("login").
-     */
     @GetMapping("/login")
     public String showLoginForm() {
-        return "login"; // Lädt templates/login.html
+        return "login";
     }
 
-    /**
-     * Zeigt das Registrierungsformular für neue Spieler an.
-     * 
-     * @return Name des Thymeleaf-Templates ("signup_form").
-     */
     @GetMapping("/signup")
     public String showSignupForm() {
-        return "signup_form"; // Lädt templates/signup_form.html
+        return "signup_form";
     }
 
-    /**
-     * Verarbeitet die übermittelten Formulardaten aus der Registrierung (signup_form.html).
-     * 
-     * @param username Der eingegebene Benutzername.
-     * @param email    Die eingegebene E-Mail-Adresse.
-     * @param password Das eingegebene Passwort im Klartext.
-     * @return Weiterleitung zum Erfolgstemplate bei Erfolg oder zurück zur Registrierung bei Fehlern.
-     */
     @PostMapping("/process_signup")
-    public String processSignup(@RequestParam String username, @RequestParam String email, @RequestParam String password) {
+    public String processSignup(@RequestParam String username,
+                                @RequestParam String email,
+                                @RequestParam String password) {
         try {
             gameService.registerPlayer(username, email, password);
-            return "signup_success"; // Lädt templates/signup_success.html bei Erfolg
+            return "signup_success";
         } catch (Exception e) {
+            log.warn("Registrierung fehlgeschlagen für E-Mail '{}' / Benutzer '{}': {}", email, username, e.getMessage(), e);
             return "redirect:/signup?error=true";
         }
     }

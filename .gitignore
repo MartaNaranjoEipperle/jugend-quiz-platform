@@ -31,3 +31,5 @@ build/
 
 ### VS Code ###
 .vscode/
+_.git/
+.DS_Store

@@ -35,6 +35,11 @@
       Du wurdest erfolgreich abgemeldet.
     </div>
 
+    <!-- Session wegen Inaktivität abgelaufen -->
+    <div th:if="${param.expired}" class="p-3 bg-amber-950/80 border border-amber-500/50 text-amber-200 text-xs rounded-xl">
+      Du wurdest wegen Inaktivität automatisch abgemeldet.
+    </div>
+
     <form th:action="@{/login}" method="POST" class="space-y-4">
       <!-- CSRF-Schutz Token -->
       <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}" />

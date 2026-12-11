@@ -1,5 +1,8 @@
 package com.example.demo.dto;
 
+/**
+ * Eingabedaten für Lobby beitreten/verlassen, Logout und Heartbeat.
+ */
 public class PlayerJoinDto {
     private String username;
     private String lobbyCode;

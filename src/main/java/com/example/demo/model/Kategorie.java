@@ -9,6 +9,9 @@ import jakarta.persistence.Table;
 
 @Entity
 @Table(name = "kategorien")
+/**
+ * Themenkategorie für Fragen (z. B. "Miete & Wohnung").
+ */
 public class Kategorie {
 
     @Id

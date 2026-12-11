@@ -2,8 +2,12 @@ package com.example.demo.repository;
 
 import com.example.demo.model.Player;
 import org.springframework.data.jpa.repository.JpaRepository;
+import java.util.List;
 import java.util.Optional;
 
+/**
+ * Datenzugriff auf {@link com.example.demo.model.Player} inkl. Highscore-Abfrage.
+ */
 public interface PlayerRepository extends JpaRepository<Player, Long> {
     
     // Suchen nach Benutzername
@@ -11,4 +15,7 @@ public interface PlayerRepository extends JpaRepository<Player, Long> {
 
     // Suchen nach E-Mail
     Optional<Player> findByEmail(String email);
+
+    // Highscores: Top 10 nach Gesamtscore
+    List<Player> findTop10ByOrderByScoreDesc();
 }
