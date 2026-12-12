@@ -358,6 +358,7 @@ const QuizRoom = (() => {
     stopTimer();
     questionShownAt = performance.now();
     const startedAt = questionShownAt;
+    let lastTickSecond = null;
     const timerBadge = document.getElementById('timerBadge');
     const wrap = limitSeconds ? ensureCountdownBar() : null;
     const textEl = document.getElementById('questionCountdownText');
@@ -376,6 +377,10 @@ const QuizRoom = (() => {
       const color = fraction > 0.5 ? 'bg-emerald-400' : fraction > 0.25 ? 'bg-amber-400' : 'bg-red-500';
       if (timerBadge) {
         timerBadge.innerText = remaining <= 0 ? 'Zeit abgelaufen' : `Noch ${secondsLeft}s`;
+      }
+      if (secondsLeft <= 5 && secondsLeft > 0 && secondsLeft !== lastTickSecond) {
+        lastTickSecond = secondsLeft;
+        if (window.Sfx) Sfx.tick();
       }
       if (wrap) wrap.classList.remove('hidden');
       if (textEl) {
@@ -516,6 +521,7 @@ const QuizRoom = (() => {
     stopTimer();
     hideCountdown();
     if (window.Jokers) Jokers.showFinished();
+    if (window.Sfx) Sfx.finish();
     gameActive = false;
     selectedCategory = null;
     currentQuestionId = null;
@@ -801,6 +807,7 @@ const QuizRoom = (() => {
       last.isCorrect = result.richtig;
     }
     Jokers.setSerie(result.serie, result.bonus);
+    if (window.Sfx) { if (result.richtig) Sfx.correct(); else Sfx.wrong(); }
 
     const feedbackBox = document.getElementById('feedbackBox');
     if (feedbackBox) {
