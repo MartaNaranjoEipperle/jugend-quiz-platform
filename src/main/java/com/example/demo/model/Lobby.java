@@ -3,7 +3,6 @@ package com.example.demo.model;
 import java.util.ArrayList;
 import java.util.List;
 
-import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -17,6 +16,11 @@ import jakarta.persistence.Version;
 
 @Entity
 @Table(name = "lobbies")
+/**
+ * Spielraum, in dem sich 2–{@code maxPlayers} Spieler treffen (Spieler-Matching über Lobby-Code).
+ * Status: WAITING → IN_GAME → zurück auf WAITING nach Spielende. {@code @Version} sichert
+ * gleichzeitige Änderungen per optimistischem Locking ab.
+ */
 public class Lobby {
 
     @Id
@@ -34,7 +38,9 @@ public class Lobby {
     @Version
     private Long version;
 
-    @OneToMany(mappedBy = "lobby", cascade = CascadeType.ALL, orphanRemoval = true)
+    // WICHTIG: kein orphanRemoval/cascade REMOVE - sonst wird der Spieler-Account
+    // geloescht, sobald er aus der Lobby entfernt wird (Abmelden, Lobby verlassen, Inaktivitaet).
+    @OneToMany(mappedBy = "lobby")
     private List<Player> players = new ArrayList<>();
 
     public enum LobbyStatus {

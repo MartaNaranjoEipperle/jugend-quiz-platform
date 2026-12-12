@@ -13,6 +13,7 @@
   <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/stompjs@2.3.3/lib/stomp.min.js"></script>
   <link rel="stylesheet" th:href="@{/css/style.css}" href="/css/style.css">
+  <script th:src="@{/js/profile-style.js}" src="/js/profile-style.js" defer></script>
   <script th:src="@{/js/quiz-room.js}" src="/js/quiz-room.js" defer></script>
   <script th:src="@{/js/main.js}" src="/js/main.js" defer></script>
 </head>
@@ -35,7 +36,13 @@
 
       <!-- Anzeige, wenn EINGELOGGT -->
       <div th:if="${currentPlayer != null}" class="flex items-center space-x-3">
-        <span class="text-xs text-cyan-400 font-semibold" th:text="'Hallo, ' + ${currentPlayer.username}">Hallo, Spieler</span>
+        <a th:href="@{/profile}" href="/profile" title="Mein Profil" class="flex items-center space-x-2 group">
+          <img th:src="@{/api/profile/avatar/{u}(u=${currentPlayer.username})}" src="/api/profile/avatar/x" alt="Profilbild"
+               class="w-8 h-8 rounded-full object-cover border border-white/20">
+          <span class="text-xs text-cyan-400 font-semibold group-hover:underline"
+                th:style="${currentPlayer.nameColor != null} ? 'color:' + ${currentPlayer.nameColor} : ''"
+                th:text="'Hallo, ' + ${#strings.capitalize(currentPlayer.username)}">Hallo, Spieler</span>
+        </a>
 
         <form th:action="@{/logout}" method="post" class="inline">
           <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}" />
@@ -60,7 +67,7 @@
     <section id="lobbyView" class="space-y-6">
       <div class="text-center space-y-2">
         <h2 class="text-3xl font-extrabold text-white tracking-tight">
-          Willkommen<span th:if="${currentPlayer != null}" th:text="', ' + ${currentPlayer.username}"></span>!
+          Willkommen<span th:if="${currentPlayer != null}" th:text="', ' + ${#strings.capitalize(currentPlayer.username)}"></span>!
         </h2>
         <p class="text-slate-400 text-xs">
           <span th:if="${currentPlayer != null}">Du bist angemeldet und kannst direkt einer Lobby beitreten oder eine neue erstellen.</span>
@@ -101,6 +108,27 @@
           Spielraum betreten
         </button>
       </form>
+
+      <!-- Offene Lobbys -->
+      <div id="openLobbiesBox" class="p-4 rounded-2xl bg-slate-900/90 editorial-border space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-cyan-400">Offene Lobbys</h3>
+          <button type="button" id="btnRefreshLobbies" class="text-[11px] font-semibold text-cyan-300 hover:text-cyan-200 transition-colors">
+            Aktualisieren
+          </button>
+        </div>
+        <div id="openLobbiesList" class="space-y-2 text-xs text-slate-400">
+          Lade offene Lobbys...
+        </div>
+      </div>
+
+      <!-- Statistik: globale Highscore-Liste (Top 10 nach Gesamtscore) -->
+      <div id="highscoreBox" class="p-4 rounded-2xl bg-slate-900/90 editorial-border space-y-3">
+        <h3 class="text-xs font-bold uppercase tracking-wider text-cyan-400">Highscores (Top 10)</h3>
+        <ol id="highscoreList" class="space-y-1 text-xs text-slate-300">
+          <li class="text-slate-400">Lade Highscores...</li>
+        </ol>
+      </div>
     </section>
 
     <!-- ANSICHT 2: SPIELRAUM (nach erfolgreichem Beitreten aktiv) -->

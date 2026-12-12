@@ -7,6 +7,10 @@ import com.example.demo.model.Antwortoption;
 import com.example.demo.model.Frage;
 import com.example.demo.model.Kategorie;
 
+/**
+ * Statischer Katalog aller Quizfragen (5 Kategorien) mit Antwortoptionen und Erklärungen.
+ * Wird vom {@link DataSeeder} beim ersten Start in die Datenbank geschrieben.
+ */
 public final class FragenKatalog {
 
     private FragenKatalog() {

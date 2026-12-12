@@ -17,6 +17,9 @@ import jakarta.persistence.Table;
 
 @Entity
 @Table(name = "fragen")
+/**
+ * Quizfrage mit Kategorie, Antwortoptionen, Erklärung und Zeitlimit (Sekunden).
+ */
 public class Frage {
 
     @Id

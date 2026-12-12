@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="de" xmlns:th="http://www.thymeleaf.org" class="h-full bg-[#050911] text-slate-100">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mein Profil - Jugend Quiz Platform</title>
+
+  <meta name="csrfToken" th:content="${_csrf.token}" />
+  <meta name="csrfHeader" th:content="${_csrf.headerName}" />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" th:href="@{/css/style.css}" href="/css/style.css">
+  <script th:src="@{/js/profile.js}" src="/js/profile.js" defer></script>
+</head>
+<body class="h-full font-sans antialiased bg-cjd-youth flex flex-col gap-6 p-6 md:p-8"
+      th:attr="data-username=${currentPlayer.username},data-color=${currentPlayer.nameColor}">
+
+  <header class="flex justify-between items-center py-4 px-6 rounded-2xl bg-black/40 backdrop-blur-md editorial-border">
+    <div class="flex items-center space-x-3">
+      <div class="w-10 h-10 rounded-xl bg-blue-700 flex items-center justify-center font-black text-white shadow-lg">JQ</div>
+      <h1 class="text-xs font-bold tracking-widest uppercase text-cyan-400">Jugend Quiz Platform</h1>
+    </div>
+    <a th:href="@{/}" href="/" class="px-3 py-1.5 bg-blue-700 hover:bg-blue-800 rounded-xl text-xs font-bold text-white transition-all">Zurück zum Quiz</a>
+  </header>
+
+  <main class="max-w-xl mx-auto w-full space-y-5">
+    <div id="profileMessage" class="hidden p-3 rounded-xl text-xs border"></div>
+
+    <!-- Profilbild -->
+    <section class="p-6 rounded-3xl bg-slate-950/65 backdrop-blur-xl editorial-border space-y-4">
+      <h2 class="text-xs font-bold uppercase tracking-wider text-cyan-400">Profilbild</h2>
+      <div class="flex items-center gap-4">
+        <img id="avatarPreview" th:src="@{/api/profile/avatar/{u}(u=${currentPlayer.username})}" src="/api/profile/avatar/x"
+             alt="Profilbild" class="w-24 h-24 rounded-full object-cover border border-white/20">
+        <div class="space-y-2 text-xs">
+          <p class="text-slate-400">PNG, JPG oder WebP, maximal 1 MB.</p>
+          <input id="avatarFile" type="file" accept="image/png,image/jpeg,image/webp" class="block text-slate-300">
+          <div class="flex gap-2">
+            <button id="btnUploadAvatar" type="button" class="px-3 py-2 bg-blue-700 hover:bg-blue-800 rounded-xl font-bold text-white">Hochladen</button>
+            <button id="btnRemoveAvatar" type="button" class="px-3 py-2 bg-slate-700 hover:bg-slate-600 rounded-xl font-bold text-white">Bild entfernen</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Benutzername (fest) und Namensfarbe -->
+    <section class="p-6 rounded-3xl bg-slate-950/65 backdrop-blur-xl editorial-border space-y-4">
+      <h2 class="text-xs font-bold uppercase tracking-wider text-cyan-400">Benutzername &amp; Farbe</h2>
+      <p class="text-xs text-slate-400">Dein Benutzername kann nicht geändert werden, aber du kannst seine Farbe wählen.</p>
+      <div class="flex items-center gap-4">
+        <span id="namePreview" class="text-xl font-extrabold" th:text="${#strings.capitalize(currentPlayer.username)}">Name</span>
+        <input id="colorInput" type="color" value="#22d3ee" class="w-12 h-10 bg-transparent cursor-pointer">
+        <button id="btnSaveColor" type="button" class="px-3 py-2 bg-blue-700 hover:bg-blue-800 rounded-xl text-xs font-bold text-white">Farbe speichern</button>
+        <button id="btnResetColor" type="button" class="px-3 py-2 bg-slate-700 hover:bg-slate-600 rounded-xl text-xs font-bold text-white">Standard</button>
+      </div>
+    </section>
+
+    <!-- Passwort ändern -->
+    <section class="p-6 rounded-3xl bg-slate-950/65 backdrop-blur-xl editorial-border space-y-3">
+      <h2 class="text-xs font-bold uppercase tracking-wider text-cyan-400">Passwort ändern</h2>
+      <input id="pwCurrent" type="password" placeholder="Aktuelles Passwort" autocomplete="current-password"
+             class="w-full bg-slate-900/90 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400">
+      <input id="pwNew" type="password" placeholder="Neues Passwort (min. 8 Zeichen)" autocomplete="new-password"
+             class="w-full bg-slate-900/90 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400">
+      <input id="pwRepeat" type="password" placeholder="Neues Passwort wiederholen" autocomplete="new-password"
+             class="w-full bg-slate-900/90 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400">
+      <button id="btnChangePassword" type="button" class="px-4 py-2.5 bg-blue-700 hover:bg-blue-800 rounded-xl text-xs font-bold text-white">Passwort ändern</button>
+    </section>
+
+    <!-- Konto löschen -->
+    <section class="p-6 rounded-3xl bg-rose-950/40 border border-rose-500/40 space-y-3">
+      <h2 class="text-xs font-bold uppercase tracking-wider text-rose-300">Konto löschen</h2>
+      <p class="text-xs text-slate-300">Dein Konto, dein Profilbild und dein Highscore werden dauerhaft gelöscht. Das kann nicht rückgängig gemacht werden.</p>
+      <button id="btnAskDelete" type="button" class="px-4 py-2.5 bg-rose-600 hover:bg-rose-700 rounded-xl text-xs font-bold text-white">Konto löschen …</button>
+
+      <div id="deleteConfirm" class="hidden space-y-3 p-4 rounded-2xl bg-slate-950/80 border border-rose-500/50">
+        <p class="text-sm font-bold text-rose-200">Bist du sicher? Zur Bestätigung bitte dein Passwort eingeben.</p>
+        <input id="deletePassword" type="password" placeholder="Passwort" autocomplete="current-password"
+               class="w-full bg-slate-900/90 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-rose-400">
+        <div class="flex gap-2">
+          <button id="btnConfirmDelete" type="button" class="px-4 py-2.5 bg-rose-600 hover:bg-rose-700 rounded-xl text-xs font-bold text-white">Ja, endgültig löschen</button>
+          <button id="btnCancelDelete" type="button" class="px-4 py-2.5 bg-slate-700 hover:bg-slate-600 rounded-xl text-xs font-bold text-white">Abbrechen</button>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

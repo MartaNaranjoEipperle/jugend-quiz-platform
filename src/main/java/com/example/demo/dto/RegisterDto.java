@@ -1,5 +1,8 @@
 package com.example.demo.dto;
 
+/**
+ * Eingabedaten für die Registrierung per REST ({@code POST /api/users/register}).
+ */
 public class RegisterDto {
     private String username;
     private String email;

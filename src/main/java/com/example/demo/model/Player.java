@@ -5,6 +5,10 @@ import jakarta.persistence.*;
 
 @Entity
 @Table(name = "players")
+/**
+ * Registrierter Spieler. Das Passwort wird nur als BCrypt-Hash gespeichert; {@code score} ist
+ * der über alle Partien aufsummierte Gesamtscore (Grundlage der Highscore-Liste).
+ */
 public class Player {
 
     @Id
@@ -20,6 +24,10 @@ public class Player {
     @Column(nullable = false)
     @JsonIgnore // Verhindert, dass das Passwort im JSON mitgeschickt wird
     private String password;
+
+    /** Wunschfarbe des Benutzernamens als Hex-Wert (z. B. "#22d3ee"); {@code null} = Standardfarbe. */
+    @Column(length = 7)
+    private String nameColor;
 
     private int score = 0;
 
@@ -50,6 +58,9 @@ public class Player {
 
     public String getPassword() { return password; }
     public void setPassword(String password) { this.password = password; }
+
+    public String getNameColor() { return nameColor; }
+    public void setNameColor(String nameColor) { this.nameColor = nameColor; }
 
     public int getScore() { return score; }
     public void setScore(int score) { this.score = score; }

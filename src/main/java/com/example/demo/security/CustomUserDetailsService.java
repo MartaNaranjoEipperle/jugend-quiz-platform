@@ -9,6 +9,9 @@ import com.example.demo.model.Player;
 import com.example.demo.repository.PlayerRepository;
 
 @Service
+/**
+ * Lädt Benutzer für Spring Security anhand der E-Mail-Adresse.
+ */
 public class CustomUserDetailsService implements UserDetailsService {
     private final PlayerRepository playerRepository;
 

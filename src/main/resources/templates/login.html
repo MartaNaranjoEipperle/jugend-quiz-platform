@@ -30,9 +30,19 @@
       Ungültige E-Mail oder falsches Passwort.
     </div>
 
+    <!-- Konto wurde gelöscht -->
+    <div th:if="${param.deleted}" class="p-3 bg-emerald-950/80 border border-emerald-500/50 text-emerald-200 text-xs rounded-xl">
+      Dein Konto wurde endgültig gelöscht.
+    </div>
+
     <!-- Erfolgreicher Logout -->
     <div th:if="${param.logout}" class="p-3 bg-emerald-950/80 border border-emerald-500/50 text-emerald-200 text-xs rounded-xl">
       Du wurdest erfolgreich abgemeldet.
+    </div>
+
+    <!-- Session wegen Inaktivität abgelaufen -->
+    <div th:if="${param.expired}" class="p-3 bg-amber-950/80 border border-amber-500/50 text-amber-200 text-xs rounded-xl">
+      Du wurdest wegen Inaktivität automatisch abgemeldet.
     </div>
 
     <form th:action="@{/login}" method="POST" class="space-y-4">

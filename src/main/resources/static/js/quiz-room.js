@@ -1,4 +1,11 @@
+/**
+ * quiz-room.js – Client-Logik im Spielraum (Modul "QuizRoom").
+ * Rendert Fragen, Antwortoptionen, Timer, Punkte und das Abschluss-Ranking und verwaltet
+ * Host/Spieler-Zustand. Die Kommunikation mit dem Server (STOMP) übernimmt main.js.
+ */
 const QuizRoom = (() => {
+  /** Anzeigename mit großem Anfangsbuchstaben (nur Darstellung). */
+  const dn = (name) => (window.PlayerStyle ? PlayerStyle.display(name) : name);
   const MIN_PLAYERS = 2;
 
   let cachedQuestions = [];
@@ -15,6 +22,7 @@ const QuizRoom = (() => {
   let answeredCount = 0;
   let correctCount = 0;
   let roundHistory = [];
+  let participatedInRun = false;
   let selectedCategory = null;
   let gameActive = false;
   let onStateChangedCallback = null;
@@ -126,7 +134,7 @@ const QuizRoom = (() => {
       } else if (amIHost) {
         roundBadge.innerText = `Alle bereit (${activePlayers.size} Spieler) – wähle eine Kategorie und starte!`;
       } else {
-        const hostLabel = hostUsername || 'der Host';
+        const hostLabel = dn(hostUsername) || 'der Host';
         roundBadge.innerText = `Host ist ${hostLabel} – nur der Host darf Kategorie wählen & starten`;
       }
     }
@@ -139,7 +147,7 @@ const QuizRoom = (() => {
         btnStartGame.classList.remove('hidden');
         btnStartGame.disabled = true;
         btnStartGame.classList.add('opacity-50', 'cursor-not-allowed');
-        const hostLabel = hostUsername || 'Host';
+        const hostLabel = dn(hostUsername) || 'Host';
         btnStartGame.innerText = `Nur Host (${hostLabel}) darf starten`;
       } else if (!enoughPlayers) {
         btnStartGame.classList.remove('hidden');
@@ -188,6 +196,7 @@ const QuizRoom = (() => {
     answeredCount = 0;
     correctCount = 0;
     roundHistory = [];
+    participatedInRun = false;
     currentQuestion = null;
     currentQuestionId = null;
     lastRenderedQuestionKey = null;
@@ -259,10 +268,11 @@ const QuizRoom = (() => {
         ? 'px-3 py-1 rounded-full text-xs font-bold bg-amber-500/20 text-amber-200 border border-amber-400/50'
         : 'px-3 py-1 rounded-full text-xs font-semibold bg-blue-950/80 text-cyan-200 border border-cyan-400/25';
 
-      let text = player;
+      let text = dn(player);
       if (isPlayerHost) text += ' · Host';
       if (isMe) text += ' (Du)';
       chip.innerText = text;
+      if (window.PlayerStyle) PlayerStyle.apply(chip, player);
       list.appendChild(chip);
     });
   }
@@ -275,8 +285,28 @@ const QuizRoom = (() => {
     notifyStateChanged();
   }
 
-  function syncPlayers(playersArray) {
-    if (!Array.isArray(playersArray) || playersArray.length === 0) return;
+  function removePlayer(name) {
+    if (!name) return;
+    const target = name.trim().toLowerCase();
+    for (const existing of Array.from(activePlayers)) {
+      if (existing.toLowerCase() === target) {
+        activePlayers.delete(existing);
+      }
+    }
+    if (hostUsername && hostUsername.toLowerCase() === target) {
+      const firstRemaining = activePlayers.values().next().value || null;
+      hostUsername = firstRemaining;
+    }
+    renderPlayers();
+    syncControls();
+    notifyStateChanged();
+  }
+
+  function syncPlayers(playersArray, replaceExisting = false) {
+    if (!Array.isArray(playersArray)) return;
+    if (replaceExisting) {
+      activePlayers = new Set();
+    }
     playersArray.forEach((p) => {
       if (p) activePlayers.add(p);
     });
@@ -405,11 +435,13 @@ const QuizRoom = (() => {
     if (currentUsername) {
       const meKey = currentUsername.toLowerCase();
       const existingMe = byName.get(meKey);
-      const bestMeScore = Math.max(
-        localTotalPoints,
-        typeof event?.score === 'number' ? event.score : 0,
-        existingMe ? existingMe.score : 0
-      );
+      const bestMeScore = participatedInRun
+        ? Math.max(
+            localTotalPoints,
+            typeof event?.score === 'number' ? event.score : 0,
+            existingMe ? existingMe.score : 0
+          )
+        : (existingMe ? existingMe.score : 0);
       addEntry(currentUsername, bestMeScore);
     }
 
@@ -422,9 +454,11 @@ const QuizRoom = (() => {
   function renderGameFinished(event) {
     stopTimer();
     gameActive = false;
+    selectedCategory = null;
     currentQuestionId = null;
     lastRenderedQuestionKey = null;
     syncControls();
+    notifyStateChanged();
 
     const questionBox = document.getElementById('questionBox');
     const questionCategory = document.getElementById('questionCategory');
@@ -434,17 +468,24 @@ const QuizRoom = (() => {
     const feedbackBox = document.getElementById('feedbackBox');
     const timerBadge = document.getElementById('timerBadge');
 
-    const totalPoints = updateScoreDisplay(event.score);
+    const isLatecomer = !participatedInRun && roundHistory.length === 0;
+    const totalPoints = updateScoreDisplay(isLatecomer ? 0 : event.score);
     const rankingEntries = extractRankingEntries(event, totalPoints);
 
-    if (timerBadge) timerBadge.innerText = 'Fertig';
+    if (timerBadge) timerBadge.innerText = 'Lobby offen';
     if (questionBox) questionBox.classList.remove('hidden');
-    if (questionCategory) questionCategory.innerText = 'Ranking & Auswertung';
+    if (questionCategory) {
+      questionCategory.innerText = isLatecomer ? 'Aktuelles Ranking' : 'Ranking & Auswertung';
+    }
     if (questionMeta) {
-      questionMeta.innerText = `${roundCount} Runden · ${correctCount}/${answeredCount} richtig`;
+      questionMeta.innerText = isLatecomer
+        ? 'Nachzügler-Ansicht · Chat & nächste Runde offen'
+        : `${roundCount} Runden · ${correctCount}/${answeredCount} richtig`;
     }
     if (questionText) {
-      questionText.innerText = `Quiz beendet – Dein Ergebnis: ${totalPoints} Punkte`;
+      questionText.innerText = isLatecomer
+        ? 'Die letzte Runde ist beendet – hier siehst du das aktuelle Ranking und den Lobby-Chat.'
+        : `Quiz beendet – Dein Ergebnis: ${totalPoints} Punkte`;
     }
 
     if (optionsEl) {
@@ -467,7 +508,8 @@ const QuizRoom = (() => {
 
         const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
         const left = document.createElement('span');
-        left.innerText = `${medal} ${entry.name}${isMe ? ' (Du)' : ''}`;
+        left.innerText = `${medal} ${dn(entry.name)}${isMe ? ' (Du)' : ''}`;
+        if (window.PlayerStyle) PlayerStyle.apply(left, entry.name);
 
         const right = document.createElement('span');
         right.className = 'font-mono text-emerald-300';
@@ -480,61 +522,64 @@ const QuizRoom = (() => {
 
       optionsEl.appendChild(rankingSection);
 
-      const ownHeader = document.createElement('div');
-      ownHeader.className = 'text-xs font-bold uppercase tracking-wider text-slate-400 pt-2';
-      ownHeader.innerText = 'Deine beantworteten Fragen';
-      optionsEl.appendChild(ownHeader);
+      if (!isLatecomer) {
+        const ownHeader = document.createElement('div');
+        ownHeader.className = 'text-xs font-bold uppercase tracking-wider text-slate-400 pt-2';
+        ownHeader.innerText = 'Deine beantworteten Fragen';
+        optionsEl.appendChild(ownHeader);
 
-      if (roundHistory.length > 0) {
-        roundHistory.forEach((item, idx) => {
-          const row = document.createElement('div');
-          row.className = 'p-3 rounded-xl bg-slate-950/80 border border-white/10 text-xs space-y-1';
+        if (roundHistory.length > 0) {
+          roundHistory.forEach((item, idx) => {
+            const row = document.createElement('div');
+            row.className = 'p-3 rounded-xl bg-slate-950/80 border border-white/10 text-xs space-y-1';
 
-          const top = document.createElement('div');
-          top.className = 'flex items-center justify-between gap-2 font-semibold';
-          top.innerText = `${idx + 1}. ${item.question}`;
+            const top = document.createElement('div');
+            top.className = 'flex items-center justify-between gap-2 font-semibold';
+            top.innerText = `${idx + 1}. ${item.question}`;
 
-          const status = document.createElement('span');
-          status.className = item.isCorrect === true
-            ? 'text-emerald-300 font-mono'
-            : item.isCorrect === false
-              ? 'text-rose-300 font-mono'
-              : 'text-cyan-300 font-mono';
-          status.innerText = item.isCorrect === true
-            ? `+${item.points} Pkt (${item.secondsUsed}s)`
-            : item.isCorrect === false
-              ? `0 Pkt (${item.secondsUsed}s)`
-              : `Beantwortet (${item.secondsUsed}s)`;
+            const status = document.createElement('span');
+            status.className = item.isCorrect === true
+              ? 'text-emerald-300 font-mono'
+              : item.isCorrect === false
+                ? 'text-rose-300 font-mono'
+                : 'text-cyan-300 font-mono';
+            status.innerText = item.isCorrect === true
+              ? `+${item.points} Pkt (${item.secondsUsed}s)`
+              : item.isCorrect === false
+                ? `0 Pkt (${item.secondsUsed}s)`
+                : `Beantwortet (${item.secondsUsed}s)`;
 
-          top.appendChild(status);
-          row.appendChild(top);
+            top.appendChild(status);
+            row.appendChild(top);
 
-          const chosen = document.createElement('p');
-          chosen.className = 'text-slate-400';
-          chosen.innerText = `Deine Wahl: ${item.chosenText}`;
-          row.appendChild(chosen);
+            const chosen = document.createElement('p');
+            chosen.className = 'text-slate-400';
+            chosen.innerText = `Deine Wahl: ${item.chosenText}`;
+            row.appendChild(chosen);
 
-          if (item.explanation) {
-            const exp = document.createElement('p');
-            exp.className = 'text-cyan-200/90';
-            exp.innerText = item.explanation;
-            row.appendChild(exp);
-          }
+            if (item.explanation) {
+              const exp = document.createElement('p');
+              exp.className = 'text-cyan-200/90';
+              exp.innerText = item.explanation;
+              row.appendChild(exp);
+            }
 
-          optionsEl.appendChild(row);
-        });
-      } else {
-        const emptyHint = document.createElement('p');
-        emptyHint.className = 'text-xs text-slate-400';
-        emptyHint.innerText = 'Keine eigenen Antworten in dieser Runde erfasst.';
-        optionsEl.appendChild(emptyHint);
+            optionsEl.appendChild(row);
+          });
+        } else {
+          const emptyHint = document.createElement('p');
+          emptyHint.className = 'text-xs text-slate-400';
+          emptyHint.innerText = 'Keine eigenen Antworten in dieser Runde erfasst.';
+          optionsEl.appendChild(emptyHint);
+        }
       }
     }
 
     if (feedbackBox) {
       feedbackBox.classList.remove('hidden');
-      feedbackBox.innerText =
-        'Richtige Antwort: 100 Punkte minus benötigte Sekunden (mindestens 10 Punkte).';
+      feedbackBox.innerText = isLatecomer
+        ? 'Nutzt den Chat, um die nächste Kategorie abzusprechen – der Host kann jetzt eine neue Runde starten.'
+        : 'Richtige Antwort: 100 Punkte minus benötigte Sekunden (mindestens 10 Punkte). Nutzt den Chat für die nächste Runde!';
     }
   }
 
@@ -547,6 +592,8 @@ const QuizRoom = (() => {
     const feedbackBox = document.getElementById('feedbackBox');
 
     if (!q || !questionBox || !questionEl || !optionsEl) return;
+
+    participatedInRun = true;
 
     const qText = q.fragetext || q.questionText || q.text || '';
     const renderKey = `${roundCount}-${q.id ?? qText}`;
@@ -674,19 +721,23 @@ const QuizRoom = (() => {
     if (event.type === 'GAME_STARTED') {
       gameActive = true;
       resetRunStats();
+      participatedInRun = true;
       roundCount = 1;
     } else if (event.type === 'NEXT_ROUND') {
       gameActive = true;
       roundCount += 1;
     }
 
+    if (event.type === 'PLAYER_LEFT' && event.sender) {
+      removePlayer(event.sender);
+    }
     if (event.host) {
       setHost(event.host);
     }
     if (Array.isArray(event.players)) {
-      syncPlayers(event.players);
+      syncPlayers(event.players, event.type === 'PLAYER_LEFT');
     }
-    if (event.sender) {
+    if (event.type !== 'PLAYER_LEFT' && event.sender) {
       addPlayer(event.sender);
     }
 
@@ -730,7 +781,7 @@ const QuizRoom = (() => {
     }
 
     if (event.type === 'GAME_FINISHED' || event.type === 'GAME_OVER' || event.type === 'GAME_ENDED') {
-      if (roundBadge) roundBadge.innerText = 'Quiz beendet!';
+      if (roundBadge) roundBadge.innerText = 'Quiz beendet – neue Runde & Chat offen!';
       renderGameFinished(event);
       return;
     }

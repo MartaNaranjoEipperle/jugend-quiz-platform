@@ -6,6 +6,10 @@ import org.springframework.security.core.userdetails.UserDetails;
 import java.util.Collection;
 import java.util.Collections;
 
+/**
+ * Adapter, der einen {@link com.example.demo.model.Player} für Spring Security verfügbar macht
+ * (Login erfolgt über die E-Mail-Adresse).
+ */
 public class CustomUserDetails implements UserDetails {
     private final Player player;
 

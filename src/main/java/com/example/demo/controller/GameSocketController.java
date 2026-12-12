@@ -18,6 +18,11 @@ import com.example.demo.service.ActiveGameState;
 import com.example.demo.service.GameService;
 
 @Controller
+/**
+ * STOMP-Controller für Echtzeit-Kommunikation. Lobby-Events laufen über
+ * {@code /app/lobby/{code}}, Spielzüge (START_GAME, SUBMIT_ANSWER, NEXT_ROUND) über
+ * {@code /app/game/{code}/move}; Antworten werden per Broadcast an {@code /topic/...} verteilt.
+ */
 public class GameSocketController {
 
     private static final int MIN_PLAYERS_TO_START = 2;
@@ -141,11 +146,15 @@ public class GameSocketController {
                         move.setTotalPlayers(updatedState.getSpielerNamen().size());
                     }
                 } else {
+                    List<String> currentLobbyPlayers = gameService.getLobbyPlayerNames(lobbyCode);
                     move.setType("GAME_FINISHED");
                     if (updatedState != null) {
-                        move.setPlayers(updatedState.getSpielerNamen());
+                        move.setPlayers(currentLobbyPlayers.isEmpty() ? updatedState.getSpielerNamen() : currentLobbyPlayers);
+                        move.setTotalPlayers(move.getPlayers().size());
                         move.setPayload(formatScoresJson(updatedState.getPunktestand()));
                     } else {
+                        move.setPlayers(currentLobbyPlayers);
+                        move.setTotalPlayers(currentLobbyPlayers.size());
                         move.setPayload("{}");
                     }
                     gameService.cleanupFinishedGame(lobbyCode);

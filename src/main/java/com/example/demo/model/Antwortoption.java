@@ -14,6 +14,9 @@ import jakarta.persistence.Table;
 
 @Entity
 @Table(name = "antwortoptionen")
+/**
+ * Eine Antwortmöglichkeit zu einer {@link Frage}; genau eine Option je Frage ist richtig.
+ */
 public class Antwortoption {
 
     @Id

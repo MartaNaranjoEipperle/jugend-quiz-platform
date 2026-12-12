@@ -1,4 +1,12 @@
+/**
+ * main.js – Haupt-Client der Quiz-Plattform.
+ * Zuständig für: Lobby-Liste, Lobby erstellen/beitreten/verlassen, STOMP-/WebSocket-Verbindung,
+ * Chat, Heartbeat (Inaktivitäts-Logout) und Highscore-Anzeige. Die Spiellogik im Raum
+ * (Fragen, Timer, Ranking) liegt in quiz-room.js.
+ */
 const API_BASE = '/api/game';
+const LOBBY_API = '/api/lobbies';
+const USER_API = '/api/users';
 
 const tokenMeta =
   document.querySelector('meta[name="_csrf"]') ||
@@ -10,14 +18,28 @@ const headerMeta =
 const csrfToken = tokenMeta ? tokenMeta.getAttribute('content') : '';
 const csrfHeader = headerMeta ? headerMeta.getAttribute('content') : 'X-CSRF-TOKEN';
 
+/** Anzeigename mit großem Anfangsbuchstaben (nur Darstellung, nicht der gespeicherte Name). */
+const dn = (name) => (window.PlayerStyle ? PlayerStyle.display(name) : name);
+
 let stompClient = null;
 let lobbySub = null;
 let gameSub = null;
 let currentLobbyCode = null;
+let currentSessionUsername = null;
+let sessionEnteredAt = 0;
 let questionStartTime = null;
 let lastBroadcastCategory = null;
 let lastChatFingerprint = null;
 let lastChatAt = 0;
+let lobbiesPollInterval = null;
+let expiryTickInterval = null;
+let heartbeatInterval = null;
+let latestLobbiesCache = [];
+
+function isAuthPage() {
+  const path = window.location.pathname.toLowerCase();
+  return path.includes('/login') || path.includes('/signup');
+}
 
 function getCookieValue(name) {
   const match = document.cookie.match(new RegExp('(^| )' + name + '=([^;]+)'));
@@ -38,6 +60,102 @@ function getCsrfHeaders(includeJsonContentType = true) {
   return headers;
 }
 
+function formatCountdown(seconds) {
+  const safe = Math.max(0, Math.floor(Number(seconds) || 0));
+  const mins = String(Math.floor(safe / 60)).padStart(2, '0');
+  const secs = String(safe % 60).padStart(2, '0');
+  return `${mins}:${secs}`;
+}
+
+function sendHeartbeat() {
+  if (document.hidden || isAuthPage()) return;
+  const input = document.getElementById('joinUsername');
+  const username = currentSessionUsername || (input && input.value.trim()) || '';
+  if (!username) return;
+
+  fetch(`${USER_API}/heartbeat`, {
+    method: 'POST',
+    headers: getCsrfHeaders(true),
+    credentials: 'same-origin',
+    body: JSON.stringify({
+      username,
+      lobbyCode: currentLobbyCode || ''
+    })
+  })
+    .then((res) => (res.ok ? res.json() : null))
+    .then((data) => {
+      // Seite war eingeloggt (Abmelden-Formular vorhanden), Session ist aber abgelaufen
+      const wasLoggedIn = !!document.querySelector('form[action*="logout" i]');
+      if (data && data.authenticated === false && wasLoggedIn) {
+        window.location.href = '/login?expired';
+      }
+    })
+    .catch(() => {});
+}
+
+async function handleLogoutRequest(event) {
+  const username = currentSessionUsername || getCurrentUsername();
+  const lobbyCode = currentLobbyCode || '';
+
+  if (lobbyCode && stompClient && stompClient.connected) {
+    try {
+      stompClient.send(`/app/lobby/${lobbyCode}`, {}, JSON.stringify({
+        type: 'PLAYER_LEFT',
+        sender: username,
+        payload: `${username} hat sich abgemeldet und die Lobby verlassen`
+      }));
+    } catch (_) {}
+  }
+
+  cleanupStomp();
+  currentLobbyCode = null;
+  currentSessionUsername = null;
+  sessionEnteredAt = 0;
+
+  if (typeof QuizRoom !== 'undefined') {
+    QuizRoom.leaveRoom();
+  }
+
+  try {
+    await fetch(`${USER_API}/logout`, {
+      method: 'POST',
+      headers: getCsrfHeaders(true),
+      credentials: 'same-origin',
+      body: JSON.stringify({ username, lobbyCode })
+    });
+  } catch (_) {}
+
+  if (event && event.target && event.target.tagName === 'FORM') {
+    event.target.submit();
+  }
+}
+
+function bindLogoutHooks() {
+  const logoutButtons = document.querySelectorAll(
+    '[id*="logout" i], [id*="abmeld" i], [data-action="logout"], a[href*="logout" i]'
+  );
+  logoutButtons.forEach((el) => {
+    if (el.dataset.lobbyLogoutBound) return;
+    el.dataset.lobbyLogoutBound = '1';
+    el.addEventListener('click', (e) => {
+      if (el.tagName === 'A' || el.type === 'submit') {
+        e.preventDefault();
+      }
+      handleLogoutRequest(e);
+    });
+  });
+
+  const logoutForms = document.querySelectorAll('form[action*="logout" i]');
+  logoutForms.forEach((form) => {
+    if (form.dataset.lobbyLogoutFormBound) return;
+    form.dataset.lobbyLogoutFormBound = '1';
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      handleLogoutRequest(e);
+    });
+  });
+}
+
 function showStartingWaitNotice() {
   hideLobbySetupPanels();
   const roundBadge = document.getElementById('roundBadge');
@@ -56,8 +174,290 @@ function showStartingWaitNotice() {
   }
 }
 
+function getOrCreateOpenLobbiesBox() {
+  let box = document.getElementById('openLobbiesBox');
+  if (box) return box;
+
+  const formJoin = document.getElementById('formJoin');
+  box = document.createElement('div');
+  box.id = 'openLobbiesBox';
+  box.className = 'mt-4 p-3.5 rounded-2xl bg-slate-900/90 border border-white/15 space-y-2.5';
+
+  const header = document.createElement('div');
+  header.className = 'flex items-center justify-between gap-2';
+
+  const title = document.createElement('span');
+  title.className = 'text-xs font-bold uppercase tracking-wider text-cyan-300';
+  title.innerText = 'Offene Lobbys (leer löscht nach 5:00)';
+
+  const refreshBtn = document.createElement('button');
+  refreshBtn.id = 'btnRefreshLobbies';
+  refreshBtn.type = 'button';
+  refreshBtn.className = 'px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/15 text-xs font-semibold text-cyan-200 transition-all';
+  refreshBtn.innerText = 'Aktualisieren';
+  refreshBtn.addEventListener('click', () => {
+    loadOpenLobbies();
+  });
+
+  header.appendChild(title);
+  header.appendChild(refreshBtn);
+
+  const list = document.createElement('div');
+  list.id = 'openLobbiesList';
+  list.className = 'space-y-2 text-xs text-slate-300';
+  list.innerHTML = '<p class="text-slate-400">Lade offene Lobbys...</p>';
+
+  box.appendChild(header);
+  box.appendChild(list);
+
+  if (formJoin && formJoin.parentElement) {
+    formJoin.parentElement.insertBefore(box, formJoin.nextSibling);
+  } else {
+    document.body.appendChild(box);
+  }
+
+  return box;
+}
+
+function extractPlayerNamesFromLobby(lobby) {
+  if (!lobby || typeof lobby !== 'object') return [];
+  const raw =
+    lobby.playerNames ||
+    lobby.players ||
+    lobby.teilnehmer ||
+    lobby.participants ||
+    lobby.users ||
+    [];
+  if (!Array.isArray(raw)) return [];
+
+  return raw
+    .map((p) => {
+      if (typeof p === 'string') return p.trim();
+      if (p && typeof p === 'object') {
+        return String(p.username || p.name || '').trim();
+      }
+      return '';
+    })
+    .filter((name) => name.length > 0);
+}
+
+function renderOpenLobbies(lobbies) {
+  getOrCreateOpenLobbiesBox();
+  const list = document.getElementById('openLobbiesList');
+  if (!list) return;
+
+  list.innerHTML = '';
+
+  if (!Array.isArray(lobbies) || lobbies.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'text-slate-400';
+    empty.innerText = 'Aktuell sind keine offenen Lobbys vorhanden. Erstelle eine neue Lobby oder tritt per Code bei.';
+    list.appendChild(empty);
+    return;
+  }
+
+  lobbies.forEach((lobby) => {
+    const code = String(lobby.lobbyCode || lobby.code || '').trim().toUpperCase();
+    if (!code) return;
+
+    const players = extractPlayerNamesFromLobby(lobby);
+    const maxPlayers = typeof lobby.maxPlayers === 'number' ? lobby.maxPlayers : null;
+    const countLabel = maxPlayers
+      ? `${players.length}/${maxPlayers} Spieler`
+      : `${players.length} Spieler`;
+
+    const row = document.createElement('div');
+    row.className = 'flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-950/80 border border-white/10';
+
+    const info = document.createElement('div');
+    info.className = 'min-w-0 space-y-0.5';
+
+    const topLine = document.createElement('div');
+    topLine.className = 'flex items-center flex-wrap gap-2 font-mono font-bold text-cyan-200';
+    topLine.innerText = code;
+
+    const countBadge = document.createElement('span');
+    countBadge.className = 'font-sans text-[11px] font-semibold text-slate-400';
+    countBadge.innerText = `(${countLabel})`;
+    topLine.appendChild(countBadge);
+
+    if (players.length === 0 && typeof lobby.secondsUntilExpiry === 'number') {
+      const timerSpan = document.createElement('span');
+      timerSpan.className = 'font-mono text-[11px] font-semibold text-amber-300';
+      timerSpan.innerText = `⏳ Verschwindet in ${formatCountdown(lobby.secondsUntilExpiry)}`;
+      topLine.appendChild(timerSpan);
+    }
+
+    const namesLine = document.createElement('div');
+    namesLine.className = 'text-[11px] text-slate-300 truncate';
+    namesLine.innerText = players.length > 0
+      ? `Teilnehmer: ${players.map(dn).join(', ')}`
+      : 'Teilnehmer: Noch niemand beigetreten';
+
+    info.appendChild(topLine);
+    info.appendChild(namesLine);
+
+    const joinBtn = document.createElement('button');
+    joinBtn.type = 'button';
+    joinBtn.className = 'px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shrink-0 transition-all';
+    joinBtn.innerText = 'Beitreten';
+    joinBtn.addEventListener('click', () => {
+      const codeInput = document.getElementById('joinLobbyCode');
+      if (codeInput) codeInput.value = code;
+      const formJoin = document.getElementById('formJoin');
+      if (formJoin && typeof formJoin.requestSubmit === 'function') {
+        formJoin.requestSubmit();
+      } else {
+        handleJoin(new Event('submit', { cancelable: true }));
+      }
+    });
+
+    row.appendChild(info);
+    row.appendChild(joinBtn);
+    list.appendChild(row);
+  });
+}
+
+/**
+ * Lädt die globale Highscore-Liste (GET /api/game/highscores) und zeigt sie an.
+ * Es wird bewusst textContent statt innerHTML genutzt, damit Benutzernamen
+ * nicht als HTML interpretiert werden (XSS-Schutz).
+ */
+async function loadHighscores() {
+  const list = document.getElementById('highscoreList');
+  if (!list) return;
+  try {
+    const res = await fetch(`${API_BASE}/highscores`, {
+      headers: { Accept: 'application/json' },
+      credentials: 'same-origin'
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const players = await res.json();
+    list.innerHTML = '';
+    if (!Array.isArray(players) || players.length === 0) {
+      const empty = document.createElement('li');
+      empty.className = 'text-slate-400';
+      empty.textContent = 'Noch keine Ergebnisse – spielt eure erste Runde!';
+      list.appendChild(empty);
+      return;
+    }
+    players.forEach((p, idx) => {
+      const li = document.createElement('li');
+      li.className = 'flex justify-between bg-slate-950/70 rounded-lg px-3 py-1.5';
+      const name = document.createElement('span');
+      name.className = 'flex items-center gap-2';
+      const img = document.createElement('img');
+      img.src = `/api/profile/avatar/${encodeURIComponent(p.username)}`;
+      img.alt = '';
+      img.className = 'w-5 h-5 rounded-full object-cover';
+      const label = document.createElement('span');
+      label.textContent = `${idx + 1}. ${dn(p.username)}`;
+      if (p.nameColor && /^#[0-9a-fA-F]{6}$/.test(p.nameColor)) label.style.color = p.nameColor;
+      name.append(img, label);
+      const score = document.createElement('span');
+      score.className = 'font-mono text-cyan-300';
+      score.textContent = `${p.score} Punkte`;
+      li.append(name, score);
+      list.appendChild(li);
+    });
+  } catch (err) {
+    list.textContent = `Highscores konnten nicht geladen werden: ${err.message}`;
+  }
+}
+
+/** Lädt die offenen Lobbys (und aktualisiert dabei auch die Highscores). */
+async function loadOpenLobbies() {
+  if (isAuthPage()) return;
+  loadHighscores();
+  getOrCreateOpenLobbiesBox();
+  const list = document.getElementById('openLobbiesList');
+  if (!list) return;
+
+  try {
+    const res = await fetch(`${LOBBY_API}`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      credentials: 'same-origin'
+    });
+
+    if (!res.ok) {
+      const text = await res.text();
+      list.innerHTML = `<p class="text-rose-300">Offene Lobbys konnten nicht geladen werden (HTTP ${res.status}${text ? ': ' + text : ''}).</p>`;
+      return;
+    }
+
+    const data = await res.json();
+    latestLobbiesCache = Array.isArray(data)
+      ? data.map((item) => ({ ...item, _syncedAt: Date.now() }))
+      : [];
+    renderOpenLobbies(latestLobbiesCache);
+  } catch (err) {
+    list.innerHTML = `<p class="text-rose-300">Fehler beim Laden der offenen Lobbys: ${err.message}</p>`;
+  }
+}
+
+function tickLobbyCountdowns() {
+  if (isAuthPage()) return;
+  if (!Array.isArray(latestLobbiesCache) || latestLobbiesCache.length === 0) return;
+  const lobbyView = document.getElementById('lobbyView');
+  if (lobbyView && lobbyView.classList.contains('hidden')) return;
+
+  const now = Date.now();
+  let changed = false;
+  latestLobbiesCache = latestLobbiesCache.map((item) => {
+    if (typeof item.secondsUntilExpiry !== 'number') return item;
+    const elapsedSec = Math.floor((now - (item._syncedAt || now)) / 1000);
+    const nextSec = Math.max(0, item.secondsUntilExpiry - elapsedSec);
+    if (nextSec !== item._displaySeconds) {
+      changed = true;
+    }
+    return { ...item, _displaySeconds: nextSec };
+  });
+
+  if (changed) {
+    renderOpenLobbies(
+      latestLobbiesCache.map((item) => ({
+        ...item,
+        secondsUntilExpiry: typeof item._displaySeconds === 'number' ? item._displaySeconds : item.secondsUntilExpiry
+      }))
+    );
+  }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
-  checkBackendStatus();
+  if (!isAuthPage()) {
+    checkBackendStatus();
+    loadOpenLobbies();
+    bindLogoutHooks();
+
+    if (lobbiesPollInterval) {
+      clearInterval(lobbiesPollInterval);
+    }
+    lobbiesPollInterval = setInterval(() => {
+      const lobbyView = document.getElementById('lobbyView');
+      const isLobbyVisible = !lobbyView || !lobbyView.classList.contains('hidden');
+      if (isLobbyVisible && !isAuthPage()) {
+        loadOpenLobbies();
+      }
+    }, 5000);
+
+    if (expiryTickInterval) {
+      clearInterval(expiryTickInterval);
+    }
+    expiryTickInterval = setInterval(tickLobbyCountdowns, 1000);
+
+    if (heartbeatInterval) {
+      clearInterval(heartbeatInterval);
+    }
+    heartbeatInterval = setInterval(sendHeartbeat, 30000);
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && !isAuthPage()) {
+        sendHeartbeat();
+      }
+    });
+  }
+
   if (typeof QuizRoom !== 'undefined') {
     QuizRoom.preloadQuestions(API_BASE);
     QuizRoom.setOnStateChanged((state) => {
@@ -148,11 +548,30 @@ function getCurrentUsername() {
   return input && input.value.trim() ? input.value.trim() : 'Spieler';
 }
 
+function clearChatBox() {
+  const list = document.getElementById('lobbyChatMessages');
+  if (list) list.innerHTML = '';
+  lastChatFingerprint = null;
+  lastChatAt = 0;
+}
+
 function hideLobbySetupPanels() {
   const picker = document.getElementById('categoryPicker');
   const chatBox = document.getElementById('lobbyChatBox');
   if (picker) picker.classList.add('hidden');
   if (chatBox) chatBox.classList.add('hidden');
+}
+
+function showLobbySetupPanels() {
+  if (typeof QuizRoom !== 'undefined' && typeof QuizRoom.isGameActive === 'function' && QuizRoom.isGameActive()) {
+    hideLobbySetupPanels();
+    return;
+  }
+  getOrCreateLobbyChatBox().classList.remove('hidden');
+  const currentCat = typeof QuizRoom !== 'undefined' && typeof QuizRoom.getSelectedCategory === 'function'
+    ? QuizRoom.getSelectedCategory()
+    : null;
+  renderCategoryPicker(currentCat);
 }
 
 function getOrCreateCategoryPicker() {
@@ -183,7 +602,7 @@ function getOrCreateLobbyChatBox() {
 
   chatBox.innerHTML = `
     <div class="flex items-center justify-between">
-      <span class="text-xs font-bold uppercase tracking-wider text-cyan-300">Lobby-Chat vor dem Start</span>
+      <span class="text-xs font-bold uppercase tracking-wider text-cyan-300">Lobby-Chat (nur ab deinem Beitritt)</span>
       <span class="text-[11px] text-slate-400">Begrüßen & Kategorie abstimmen</span>
     </div>
     <div id="lobbyChatMessages" class="max-h-36 overflow-y-auto space-y-1.5 p-2 rounded-xl bg-slate-950/80 border border-white/10 text-xs"></div>
@@ -210,6 +629,7 @@ function getOrCreateLobbyChatBox() {
       e.preventDefault();
       const text = input.value.trim();
       if (!text || !stompClient || !currentLobbyCode) return;
+      sendHeartbeat();
       stompClient.send(`/app/lobby/${currentLobbyCode}`, {}, JSON.stringify({
         type: 'CHAT',
         sender: getCurrentUsername(),
@@ -224,6 +644,9 @@ function getOrCreateLobbyChatBox() {
 
 function appendChatMessage(sender, text, isSystem = false) {
   if (typeof QuizRoom !== 'undefined' && typeof QuizRoom.isGameActive === 'function' && QuizRoom.isGameActive()) {
+    return;
+  }
+  if (!currentLobbyCode || Date.now() < sessionEnteredAt) {
     return;
   }
 
@@ -249,7 +672,8 @@ function appendChatMessage(sender, text, isSystem = false) {
     line.className = 'leading-relaxed';
     const nameSpan = document.createElement('span');
     nameSpan.className = isMe ? 'font-bold text-amber-300 mr-1.5' : 'font-bold text-cyan-300 mr-1.5';
-    nameSpan.innerText = `${sender || 'Spieler'}:`;
+    nameSpan.innerText = `${dn(sender) || 'Spieler'}:`;
+    if (window.PlayerStyle) PlayerStyle.apply(nameSpan, sender);
 
     const msgSpan = document.createElement('span');
     msgSpan.className = 'text-slate-200';
@@ -359,7 +783,7 @@ function renderCategoryPicker(activeSelection = null) {
 
 async function checkBackendStatus() {
   try {
-    const res = await fetch(`${API_BASE}/status`);
+    const res = await fetch(`${API_BASE}/status`, { credentials: 'same-origin' });
     if (res.ok) {
       const ping = document.getElementById('statusPing');
       const text = document.getElementById('statusText');
@@ -386,12 +810,22 @@ function onStompEvent(event) {
   if (event.type === 'GAME_STARTED' || event.type === 'NEXT_ROUND') {
     hideLobbySetupPanels();
   }
+  if (event.type === 'GAME_FINISHED' || event.type === 'GAME_OVER' || event.type === 'GAME_ENDED') {
+    lastBroadcastCategory = null;
+    showLobbySetupPanels();
+    loadOpenLobbies();
+  }
   if (event.type === 'CHAT' && event.payload) {
     appendChatMessage(event.sender, event.payload, false);
   }
   if (event.type === 'PLAYER_JOINED' && event.payload) {
     const hostSuffix = event.host ? ` (Host: ${event.host})` : '';
     appendChatMessage(null, `${event.payload}${hostSuffix}`, true);
+  }
+  if (event.type === 'PLAYER_LEFT' && event.sender) {
+    const msg = event.payload || `${event.sender} hat den Raum verlassen`;
+    const hostSuffix = event.host ? ` · Neuer Host: ${event.host}` : '';
+    appendChatMessage(null, `${msg}${hostSuffix}`, true);
   }
   if (typeof QuizRoom !== 'undefined') {
     QuizRoom.handleEvent(
@@ -407,16 +841,19 @@ function onStompEvent(event) {
 }
 
 async function handleJoin(e) {
-  e.preventDefault();
+  if (e && typeof e.preventDefault === 'function') {
+    e.preventDefault();
+  }
   const username = getCurrentUsername();
-  const lobbyCode = document.getElementById('joinLobbyCode').value.trim().toUpperCase();
+  const codeInput = document.getElementById('joinLobbyCode');
+  const lobbyCode = codeInput ? codeInput.value.trim().toUpperCase() : '';
   lastBroadcastCategory = null;
-  lastChatFingerprint = null;
 
   try {
-    const res = await fetch(`${API_BASE}/join`, {
+    const res = await fetch(`${LOBBY_API}/join`, {
       method: 'POST',
       headers: getCsrfHeaders(true),
+      credentials: 'same-origin',
       body: JSON.stringify({ username, lobbyCode })
     });
 
@@ -429,20 +866,28 @@ async function handleJoin(e) {
     }
 
     if (!res.ok) {
-      showOutput(data || `HTTP ${res.status} beim Beitreten zur Lobby`, true);
+      const errMsg = typeof data === 'object' && data && data.message
+        ? data.message
+        : (typeof data === 'string' && data.trim() ? data : `HTTP ${res.status} beim Beitreten zur Lobby`);
+      showOutput(errMsg, true);
       const box = document.getElementById('outputBox');
       if (box) box.classList.remove('hidden');
+      loadOpenLobbies();
       return;
     }
+
+    if (window.PlayerStyle) await PlayerStyle.load(); // aktuelle Namensfarben der Mitspieler
+    sessionEnteredAt = Date.now();
+    currentSessionUsername = username;
+    clearChatBox();
 
     if (typeof QuizRoom !== 'undefined') {
       QuizRoom.enterRoom(lobbyCode, username);
     }
-    const chatMessages = document.getElementById('lobbyChatMessages');
-    if (chatMessages) chatMessages.innerHTML = '';
     getOrCreateLobbyChatBox().classList.remove('hidden');
     renderCategoryPicker(null);
     connectStomp(lobbyCode, username, onStompEvent);
+    loadOpenLobbies();
   } catch (err) {
     showOutput(`Fehler bei der Verbindung zum Server: ${err.message}`, true);
   }
@@ -463,23 +908,53 @@ function cleanupStomp() {
   stompClient = null;
 }
 
-function handleLeaveRoom() {
+async function handleLeaveRoom() {
+  const codeToLeave = currentLobbyCode;
+  const userToLeave = currentSessionUsername || getCurrentUsername();
+
   hideLobbySetupPanels();
+  clearChatBox();
   lastBroadcastCategory = null;
-  lastChatFingerprint = null;
+  sessionEnteredAt = 0;
+
+  if (codeToLeave && stompClient && stompClient.connected) {
+    try {
+      stompClient.send(`/app/lobby/${codeToLeave}`, {}, JSON.stringify({
+        type: 'PLAYER_LEFT',
+        sender: userToLeave,
+        payload: `${userToLeave} hat die Lobby ${codeToLeave} verlassen`
+      }));
+    } catch (_) {}
+  }
 
   cleanupStomp();
   currentLobbyCode = null;
+  currentSessionUsername = null;
+
   if (typeof QuizRoom !== 'undefined') {
     QuizRoom.leaveRoom();
   }
+
+  if (codeToLeave) {
+    try {
+      await fetch(`${LOBBY_API}/leave`, {
+        method: 'POST',
+        headers: getCsrfHeaders(true),
+        credentials: 'same-origin',
+        body: JSON.stringify({ username: userToLeave, lobbyCode: codeToLeave })
+      });
+    } catch (_) {}
+  }
+
+  loadOpenLobbies();
 }
 
 async function handleCreateLobby() {
   try {
-    const res = await fetch(`${API_BASE}/lobby/create`, {
+    const res = await fetch(`${LOBBY_API}/create`, {
       method: 'POST',
-      headers: getCsrfHeaders(false)
+      headers: getCsrfHeaders(false),
+      credentials: 'same-origin'
     });
 
     const rawText = await res.text();
@@ -502,6 +977,8 @@ async function handleCreateLobby() {
     if (joinCodeInput) {
       joinCodeInput.value = lobby.lobbyCode;
     }
+
+    loadOpenLobbies();
   } catch (err) {
     console.error('Fehler beim Erstellen der Lobby', err);
     showOutput(`Fehler beim Erstellen der Lobby: ${err.message}`, true);
@@ -548,6 +1025,7 @@ function sendStartGame(sender, category = 'PROFI') {
     showOutput('Erst einer Lobby beitreten, bevor das Spiel startet.', true);
     return;
   }
+  sendHeartbeat();
   stompClient.send(`/app/game/${currentLobbyCode}/move`, {}, JSON.stringify({
     type: 'START_GAME',
     sender,
@@ -557,6 +1035,7 @@ function sendStartGame(sender, category = 'PROFI') {
 
 function sendAnswer(sender, questionId, answerOptionId) {
   if (!stompClient || !currentLobbyCode || !stompClient.connected) return;
+  sendHeartbeat();
   const responseTimeMs = questionStartTime
     ? Math.round(performance.now() - questionStartTime)
     : 0;
@@ -572,8 +1051,38 @@ function sendAnswer(sender, questionId, answerOptionId) {
 
 function sendNextRound(sender) {
   if (!stompClient || !currentLobbyCode || !stompClient.connected) return;
+  sendHeartbeat();
   stompClient.send(`/app/game/${currentLobbyCode}/move`, {}, JSON.stringify({
     type: 'NEXT_ROUND',
     sender
   }));
 }
+
+
+// Seite aktualisiert oder geschlossen: Spieler sofort aus der Lobby nehmen,
+// damit er nicht als "Geist" in der Lobby stehen bleibt.
+window.addEventListener('pagehide', () => {
+  const codeToLeave = currentLobbyCode;
+  const userToLeave = currentSessionUsername;
+  if (!codeToLeave || !userToLeave) return;
+
+  if (stompClient && stompClient.connected) {
+    try {
+      stompClient.send(`/app/lobby/${codeToLeave}`, {}, JSON.stringify({
+        type: 'PLAYER_LEFT',
+        sender: userToLeave,
+        payload: `${userToLeave} hat die Lobby ${codeToLeave} verlassen`
+      }));
+    } catch (_) {}
+  }
+
+  try {
+    fetch(`${LOBBY_API}/leave`, {
+      method: 'POST',
+      headers: getCsrfHeaders(true),
+      credentials: 'same-origin',
+      keepalive: true,
+      body: JSON.stringify({ username: userToLeave, lobbyCode: codeToLeave })
+    }).catch(() => {});
+  } catch (_) {}
+});
