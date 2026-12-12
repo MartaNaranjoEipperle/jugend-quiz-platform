@@ -15,6 +15,8 @@ window.Jokers = (() => {
   let doubleActive = false;
   let answered = false;
   let serie = 0;
+  let finished = false; // Spiel beendet: nur noch Zusammenfassung zeigen
+  let bonusTotal = 0; // Summe der Bonuspunkte in diesem Spiel
   let bar = null;
   let btnFifty = null;
   let btnDouble = null;
@@ -49,7 +51,7 @@ window.Jokers = (() => {
     bar.id = 'jokerBar';
     bar.className = 'flex flex-wrap items-center gap-2 mb-3';
     btnFifty = makeButton('50:50', () => request('FIFTY_FIFTY'));
-    btnDouble = makeButton('Doppelte Punkte ×2', () => request('DOUBLE'));
+    btnDouble = makeButton('Doppelte Punkte', () => request('DOUBLE'));
     info = document.createElement('span');
     info.className = 'ml-auto text-xs font-semibold text-amber-300';
     bar.append(btnFifty, btnDouble, info);
@@ -62,14 +64,18 @@ window.Jokers = (() => {
     btnFifty.textContent = fiftyUsed ? '50:50 (verbraucht)' : '50:50';
     btnDouble.disabled = doubleUsed || answered;
     btnDouble.textContent = doubleActive
-      ? 'Doppelte Punkte aktiv ×2'
-      : doubleUsed ? 'Doppelte Punkte (verbraucht)' : 'Doppelte Punkte ×2';
-    if (serie >= 1) {
-      const nextBonus = Math.min(serie, 5) * 10;
-      info.textContent = `Serie: ${serie} richtig in Folge · nächste richtige Antwort +${nextBonus} Bonus`;
-    } else {
-      info.textContent = 'Serie: 0 · zwei richtige Antworten in Folge geben Bonuspunkte';
+      ? 'Doppelte Punkte aktiv'
+      : doubleUsed ? 'Doppelte Punkte (verbraucht)' : 'Doppelte Punkte';
+    if (finished) {
+      btnFifty.disabled = true;
+      btnDouble.disabled = true;
+      info.textContent = `Spiel beendet · Bonuspunkte in diesem Spiel: ${bonusTotal}`;
+      return;
     }
+    const hint = serie >= 1
+      ? `Gerade ${serie} richtig hintereinander – die nächste richtige Antwort gibt +${Math.min(serie, 5) * 10} Bonus`
+      : 'Bonus gibt es, wenn du mehrere Fragen hintereinander richtig beantwortest';
+    info.textContent = `Bonuspunkte in diesem Spiel: ${bonusTotal} · ${hint}`;
   }
 
   /** Neues Spiel: alle Joker wieder verfügbar, Serie zurücksetzen. */
@@ -79,6 +85,8 @@ window.Jokers = (() => {
     doubleActive = false;
     answered = false;
     serie = 0;
+    bonusTotal = 0;
+    finished = false;
     if (bar) {
       bar.remove();
       bar = null;
@@ -99,8 +107,15 @@ window.Jokers = (() => {
     refresh();
   }
 
-  function setSerie(value) {
+  /** Spielende: Hinweis zur laufenden Serie ausblenden, nur die Bonus-Summe zeigen. */
+  function showFinished() {
+    finished = true;
+    refresh();
+  }
+
+  function setSerie(value, bonus) {
     serie = Number.isFinite(value) ? value : 0;
+    if (Number.isFinite(bonus) && bonus > 0) bonusTotal += bonus;
     refresh();
   }
 
@@ -142,5 +157,5 @@ window.Jokers = (() => {
     };
   }
 
-  return { reset, onQuestionRendered, onAnswered, setSerie, handleEvent, parsePayload };
+  return { reset, onQuestionRendered, onAnswered, setSerie, showFinished, handleEvent, parsePayload };
 })();

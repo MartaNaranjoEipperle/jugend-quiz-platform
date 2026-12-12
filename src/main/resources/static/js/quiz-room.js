@@ -234,6 +234,7 @@ const QuizRoom = (() => {
 
   function leaveRoom() {
     stopTimer();
+    hideCountdown();
     gameActive = false;
     selectedCategory = null;
     currentUsername = null;
@@ -272,6 +273,7 @@ const QuizRoom = (() => {
       if (isPlayerHost) text += ' · Host';
       if (isMe) text += ' (Du)';
       chip.innerText = text;
+      chip.dataset.player = player;
       if (window.PlayerStyle) PlayerStyle.apply(chip, player);
       list.appendChild(chip);
     });
@@ -315,24 +317,79 @@ const QuizRoom = (() => {
     notifyStateChanged();
   }
 
-  /** Zeigt die verstrichene Zeit und das Zeitlimit der Frage; der Server beendet die Runde nach Ablauf selbst. */
+  /**
+   * Lädt die Namensfarben neu vom Server und färbt alle sichtbaren Spielernamen (Chips, Ranking) nach.
+   * Nötig, weil Mitspieler ihre Farbe auch nach dem Beitritt ändern können; der Cache im Browser
+   * wäre sonst veraltet (z. B. im Abschluss-Ranking).
+   */
+  async function refreshNameColors() {
+    if (!window.PlayerStyle) return;
+    await PlayerStyle.load();
+    document.querySelectorAll('#playersList [data-player], #answerOptions [data-player]').forEach((el) => {
+      el.style.color = PlayerStyle.color(el.dataset.player) || '';
+    });
+  }
+
+  /** Zeigt die verbleibende Zeit der Frage als Countdown mit Fortschrittsbalken; der Server beendet die Runde nach Ablauf selbst. */
+  function ensureCountdownBar() {
+    let wrap = document.getElementById('questionCountdown');
+    if (wrap) return wrap;
+    const anchor = document.getElementById('questionText');
+    if (!anchor || !anchor.parentNode) return null;
+    wrap = document.createElement('div');
+    wrap.id = 'questionCountdown';
+    wrap.className = 'hidden space-y-1';
+    wrap.innerHTML =
+      '<div class="flex items-center justify-between text-xs font-mono">' +
+      '<span class="text-slate-400">Verbleibende Zeit</span>' +
+      '<span id="questionCountdownText" class="text-base font-bold text-amber-300"></span></div>' +
+      '<div class="h-2 w-full rounded-full bg-slate-800 overflow-hidden">' +
+      '<div id="questionCountdownBar" class="h-full rounded-full bg-emerald-400" style="width:100%"></div></div>';
+    anchor.parentNode.insertBefore(wrap, anchor.nextSibling);
+    return wrap;
+  }
+
+  function hideCountdown() {
+    const wrap = document.getElementById('questionCountdown');
+    if (wrap) wrap.classList.add('hidden');
+  }
+
   function startRoundStopwatch(limitSeconds) {
     stopTimer();
     questionShownAt = performance.now();
+    const startedAt = questionShownAt;
     const timerBadge = document.getElementById('timerBadge');
-    let elapsedSeconds = 0;
+    const wrap = limitSeconds ? ensureCountdownBar() : null;
+    const textEl = document.getElementById('questionCountdownText');
+    const barEl = document.getElementById('questionCountdownBar');
+    if (!limitSeconds) hideCountdown();
 
-    const label = (seconds) => (limitSeconds
-      ? (seconds >= limitSeconds ? 'Zeit abgelaufen' : `Zeit: ${seconds}s von ${limitSeconds}s`)
-      : `Zeit: ${seconds}s`);
-    if (timerBadge) timerBadge.innerText = label(0);
-
-    timerInterval = setInterval(() => {
-      elapsedSeconds += 1;
-      if (timerBadge) {
-        timerBadge.innerText = label(elapsedSeconds);
+    const render = () => {
+      const elapsed = (performance.now() - startedAt) / 1000;
+      if (!limitSeconds) {
+        if (timerBadge) timerBadge.innerText = `Zeit: ${Math.floor(elapsed)}s`;
+        return;
       }
-    }, 1000);
+      const remaining = Math.max(0, limitSeconds - elapsed);
+      const secondsLeft = Math.ceil(remaining);
+      const fraction = Math.max(0, Math.min(1, remaining / limitSeconds));
+      const color = fraction > 0.5 ? 'bg-emerald-400' : fraction > 0.25 ? 'bg-amber-400' : 'bg-red-500';
+      if (timerBadge) {
+        timerBadge.innerText = remaining <= 0 ? 'Zeit abgelaufen' : `Noch ${secondsLeft}s`;
+      }
+      if (wrap) wrap.classList.remove('hidden');
+      if (textEl) {
+        textEl.innerText = remaining <= 0 ? 'Zeit abgelaufen' : `${secondsLeft} s`;
+        textEl.className = `text-base font-bold ${fraction > 0.25 ? 'text-amber-300' : 'text-red-400'}`;
+      }
+      if (barEl) {
+        barEl.style.width = `${fraction * 100}%`;
+        barEl.className = `h-full rounded-full ${color}`;
+      }
+      if (remaining <= 0) stopTimer();
+    };
+    render();
+    timerInterval = setInterval(render, 200);
   }
 
   function stopTimer() {
@@ -457,6 +514,8 @@ const QuizRoom = (() => {
 
   function renderGameFinished(event) {
     stopTimer();
+    hideCountdown();
+    if (window.Jokers) Jokers.showFinished();
     gameActive = false;
     selectedCategory = null;
     currentQuestionId = null;
@@ -513,6 +572,7 @@ const QuizRoom = (() => {
         const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
         const left = document.createElement('span');
         left.innerText = `${medal} ${dn(entry.name)}${isMe ? ' (Du)' : ''}`;
+        left.dataset.player = entry.name;
         if (window.PlayerStyle) PlayerStyle.apply(left, entry.name);
 
         const right = document.createElement('span');
@@ -525,6 +585,7 @@ const QuizRoom = (() => {
       });
 
       optionsEl.appendChild(rankingSection);
+      refreshNameColors();
 
       if (!isLatecomer) {
         const ownHeader = document.createElement('div');
@@ -739,7 +800,7 @@ const QuizRoom = (() => {
       last.points = result.punkte;
       last.isCorrect = result.richtig;
     }
-    Jokers.setSerie(result.serie);
+    Jokers.setSerie(result.serie, result.bonus);
 
     const feedbackBox = document.getElementById('feedbackBox');
     if (feedbackBox) {
@@ -747,8 +808,8 @@ const QuizRoom = (() => {
       if (result.richtig) {
         text = `Richtig! +${result.punkte} Punkte`;
         const details = [];
-        if (result.bonus > 0) details.push(`Serienbonus +${result.bonus}`);
-        if (result.doppelt) details.push('Doppelte Punkte ×2');
+        if (result.bonus > 0) details.push(`Bonus für richtige Antworten hintereinander +${result.bonus}`);
+        if (result.doppelt) details.push('Doppelte Punkte');
         if (details.length > 0) text += ` (${details.join(', ')})`;
         text += '.';
       } else {
@@ -842,6 +903,7 @@ const QuizRoom = (() => {
     }
 
     if (event.type === 'GAME_STARTED') {
+      refreshNameColors();
       syncControls();
       notifyStateChanged();
       if (roundBadge) roundBadge.innerText = 'Runde 1 – Spiel gestartet';
