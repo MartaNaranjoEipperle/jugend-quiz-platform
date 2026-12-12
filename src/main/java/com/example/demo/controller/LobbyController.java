@@ -4,7 +4,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -19,6 +21,7 @@ import com.example.demo.dto.PlayerJoinDto;
 import com.example.demo.model.Lobby;
 import com.example.demo.model.Player;
 import com.example.demo.repository.LobbyRepository;
+import com.example.demo.security.CustomUserDetails;
 import com.example.demo.service.GameService;
 
 /**
@@ -51,7 +54,7 @@ public class LobbyController {
     public ResponseEntity<LobbySummaryDto> createLobby(@RequestParam(defaultValue = "4") int maxPlayers) {
         String code = UUID.randomUUID().toString().substring(0, 6).toUpperCase();
         Lobby lobby = new Lobby(code);
-        lobby.setMaxPlayers(maxPlayers);
+        lobby.setMaxPlayers(Math.max(2, Math.min(maxPlayers, 8))); // sinnvolle Grenzen: 2 bis 8 Spieler
         Lobby saved = lobbyRepository.save(lobby);
         gameService.markLobbyCreated(saved.getLobbyCode());
         return ResponseEntity.ok(toSummary(saved));
@@ -64,11 +67,18 @@ public class LobbyController {
                 .orElse(ResponseEntity.notFound().build());
     }
 
-    /** Spieler tritt einer Lobby bei (Matching). */
+    /**
+     * Spieler tritt einer Lobby bei (Matching). Beitreten kann nur, wer angemeldet ist; der Name
+     * stammt aus der Session und nicht aus der Anfrage.
+     */
     @PostMapping("/join")
-    public ResponseEntity<?> joinLobby(@RequestBody PlayerJoinDto request) {
+    public ResponseEntity<?> joinLobby(@RequestBody PlayerJoinDto request,
+                                       @AuthenticationPrincipal CustomUserDetails user) {
+        if (user == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Bitte zuerst anmelden.");
+        }
         try {
-            Player player = gameService.joinLobby(request.getUsername(), request.getLobbyCode());
+            Player player = gameService.joinLobby(user.getPlayer().getUsername(), request.getLobbyCode());
             return ResponseEntity.ok(PlayerDto.from(player));
         } catch (RuntimeException e) {
             return ResponseEntity.badRequest().body(e.getMessage());
@@ -77,9 +87,12 @@ public class LobbyController {
 
     /** Spieler verlässt eine Lobby. */
     @PostMapping("/leave")
-    public ResponseEntity<?> leaveLobby(@RequestBody PlayerJoinDto request) {
+    public ResponseEntity<?> leaveLobby(@RequestBody PlayerJoinDto request,
+                                        @AuthenticationPrincipal CustomUserDetails user) {
         try {
-            gameService.leaveLobby(request.getUsername(), request.getLobbyCode());
+            // Angemeldete Spieler können nur sich selbst entfernen
+            String username = user != null ? user.getPlayer().getUsername() : request.getUsername();
+            gameService.leaveLobby(username, request.getLobbyCode());
             return ResponseEntity.ok(Map.of("status", "LEFT"));
         } catch (RuntimeException e) {
             return ResponseEntity.badRequest().body(e.getMessage());

@@ -7,6 +7,7 @@ import java.util.regex.Pattern;
 
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.example.demo.model.Lobby;
@@ -14,6 +15,7 @@ import com.example.demo.model.Player;
 import com.example.demo.model.PlayerAvatar;
 import com.example.demo.repository.PlayerAvatarRepository;
 import com.example.demo.repository.PlayerRepository;
+import com.example.demo.repository.SpielErgebnisRepository;
 
 /**
  * Logik rund um das eigene Profil: Namensfarbe, Passwort ändern, Profilbild und Konto löschen.
@@ -31,15 +33,18 @@ public class ProfileService {
     private final PlayerAvatarRepository avatarRepository;
     private final PasswordEncoder passwordEncoder;
     private final GameService gameService;
+    private final SpielErgebnisRepository ergebnisRepository;
 
     public ProfileService(PlayerRepository playerRepository,
                           PlayerAvatarRepository avatarRepository,
                           PasswordEncoder passwordEncoder,
-                          GameService gameService) {
+                          GameService gameService,
+                          SpielErgebnisRepository ergebnisRepository) {
         this.playerRepository = playerRepository;
         this.avatarRepository = avatarRepository;
         this.passwordEncoder = passwordEncoder;
         this.gameService = gameService;
+        this.ergebnisRepository = ergebnisRepository;
     }
 
     private Player require(Long playerId) {
@@ -129,7 +134,7 @@ public class ProfileService {
      * Löscht das Konto endgültig aus der Datenbank (Spieler, Profilbild, Lobby-Zugehörigkeit).
      * Erfordert das aktuelle Passwort und ist während einer laufenden Partie nicht möglich.
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void deleteAccount(Long playerId, String password) {
         Player player = require(playerId);
         if (password == null || !passwordEncoder.matches(password, player.getPassword())) {
@@ -141,6 +146,7 @@ public class ProfileService {
         }
         gameService.logoutPlayer(player.getUsername(), null); // aus Lobby entfernen, Aktivität löschen
         removeAvatar(playerId);
+        ergebnisRepository.deleteByPlayerId(playerId); // Spielhistorie mit löschen
         playerRepository.delete(player);
     }
 

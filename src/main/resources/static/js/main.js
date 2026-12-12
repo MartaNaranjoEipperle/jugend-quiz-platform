@@ -814,6 +814,7 @@ function onStompEvent(event) {
     lastBroadcastCategory = null;
     showLobbySetupPanels();
     loadOpenLobbies();
+    if (window.Stats) setTimeout(() => Stats.refresh(), 700); // Statistik nach Spielende aktualisieren
   }
   if (event.type === 'CHAT' && event.payload) {
     appendChatMessage(event.sender, event.payload, false);
@@ -1085,4 +1086,13 @@ window.addEventListener('pagehide', () => {
       body: JSON.stringify({ username: userToLeave, lobbyCode: codeToLeave })
     }).catch(() => {});
   } catch (_) {}
+});
+
+
+// Warnung beim Schließen/Neuladen der Seite während eines laufenden Spiels (Nutzer-Abbruch, siehe Leitfaden 7.5).
+window.addEventListener('beforeunload', (event) => {
+  if (typeof QuizRoom !== 'undefined' && QuizRoom.isGameActive()) {
+    event.preventDefault();
+    event.returnValue = '';
+  }
 });

@@ -10,7 +10,7 @@ import com.example.demo.repository.PlayerRepository;
 
 @Service
 /**
- * Lädt Benutzer für Spring Security anhand der E-Mail-Adresse.
+ * Lädt Benutzer für Spring Security anhand von E-Mail-Adresse <b>oder</b> Benutzername.
  */
 public class CustomUserDetailsService implements UserDetailsService {
     private final PlayerRepository playerRepository;
@@ -20,9 +20,11 @@ public class CustomUserDetailsService implements UserDetailsService {
     }
 
     @Override
-    public UserDetails loadUserByUsername(String email) throws UsernameNotFoundException {
-        Player player = playerRepository.findByEmail(email)
-            .orElseThrow(() -> new UsernameNotFoundException("Nicht gefunden: " + email));
+    public UserDetails loadUserByUsername(String login) throws UsernameNotFoundException {
+        String clean = login != null ? login.trim() : "";
+        Player player = playerRepository.findByEmail(clean)
+            .or(() -> playerRepository.findByUsernameIgnoreCase(clean))
+            .orElseThrow(() -> new UsernameNotFoundException("Nicht gefunden: " + clean));
         return new CustomUserDetails(player);
     }
 }  

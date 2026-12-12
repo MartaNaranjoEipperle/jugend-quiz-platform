@@ -13,6 +13,9 @@ public interface PlayerRepository extends JpaRepository<Player, Long> {
     // Suchen nach Benutzername
     Optional<Player> findByUsername(String username);
 
+    // Suchen nach Benutzername ohne Beachtung der Gross-/Kleinschreibung (Login, Registrierung)
+    Optional<Player> findByUsernameIgnoreCase(String username);
+
     // Suchen nach E-Mail
     Optional<Player> findByEmail(String email);
 

@@ -16,6 +16,7 @@ import com.example.demo.dto.PlayerDto;
 import com.example.demo.dto.PlayerJoinDto;
 import com.example.demo.dto.RegisterDto;
 import com.example.demo.model.Player;
+import com.example.demo.security.CustomUserDetails;
 import com.example.demo.service.GameService;
 
 /**
@@ -60,9 +61,13 @@ public class UserController {
 
     /** Logout: entfernt den Spieler aus seiner Lobby. */
     @PostMapping("/logout")
-    public ResponseEntity<?> logout(@RequestBody(required = false) PlayerJoinDto request) {
+    public ResponseEntity<?> logout(@RequestBody(required = false) PlayerJoinDto request,
+                                    Authentication authentication) {
         try {
             String username = request != null ? request.getUsername() : null;
+            if (authentication != null && authentication.getPrincipal() instanceof CustomUserDetails details) {
+                username = details.getPlayer().getUsername(); // angemeldet: nur den eigenen Account abmelden
+            }
             String lobbyCode = request != null ? request.getLobbyCode() : null;
             gameService.logoutPlayer(username, lobbyCode);
             return ResponseEntity.ok(Map.of("status", "LOGGED_OUT"));

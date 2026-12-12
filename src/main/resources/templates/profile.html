@@ -10,6 +10,7 @@
 
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" th:href="@{/css/style.css}" href="/css/style.css">
+  <script th:src="@{/js/stats.js}" src="/js/stats.js" defer></script>
   <script th:src="@{/js/profile.js}" src="/js/profile.js" defer></script>
 </head>
 <body class="h-full font-sans antialiased bg-cjd-youth flex flex-col gap-6 p-6 md:p-8"
@@ -65,6 +66,12 @@
       <input id="pwRepeat" type="password" placeholder="Neues Passwort wiederholen" autocomplete="new-password"
              class="w-full bg-slate-900/90 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400">
       <button id="btnChangePassword" type="button" class="px-4 py-2.5 bg-blue-700 hover:bg-blue-800 rounded-xl text-xs font-bold text-white">Passwort ändern</button>
+    </section>
+
+    <!-- Statistik und Spielhistorie -->
+    <section class="p-6 rounded-3xl bg-slate-950/65 backdrop-blur-xl editorial-border space-y-3">
+      <h2 class="text-xs font-bold uppercase tracking-wider text-cyan-400">Meine Statistik &amp; Spielhistorie</h2>
+      <div data-stats data-limit="10" class="text-xs text-slate-300">Lade Statistik...</div>
     </section>
 
     <!-- Konto löschen -->

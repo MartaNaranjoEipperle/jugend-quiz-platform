@@ -221,7 +221,10 @@ const QuizRoom = (() => {
     if (lobbyView) lobbyView.classList.add('hidden');
     if (roomView) roomView.classList.remove('hidden');
     if (roomCodeBadge) roomCodeBadge.innerText = lobbyCode;
-    if (timerBadge) timerBadge.innerText = 'Zeit: 0s';
+    const label = (s) => (limitSeconds
+      ? (s >= limitSeconds ? 'Zeit abgelaufen' : `Zeit: ${s}s von ${limitSeconds}s`)
+      : `Zeit: ${s}s`);
+    if (timerBadge) timerBadge.innerText = label(0);
 
     activePlayers = new Set();
     if (username) {
@@ -315,7 +318,8 @@ const QuizRoom = (() => {
     notifyStateChanged();
   }
 
-  function startRoundStopwatch() {
+  /** Zeigt die verstrichene Zeit und das Zeitlimit der Frage; der Server beendet die Runde nach Ablauf selbst. */
+  function startRoundStopwatch(limitSeconds) {
     stopTimer();
     questionShownAt = performance.now();
     const timerBadge = document.getElementById('timerBadge');
@@ -326,7 +330,7 @@ const QuizRoom = (() => {
     timerInterval = setInterval(() => {
       elapsedSeconds += 1;
       if (timerBadge) {
-        timerBadge.innerText = `Zeit: ${elapsedSeconds}s`;
+        timerBadge.innerText = label(elapsedSeconds);
       }
     }, 1000);
   }
@@ -629,7 +633,7 @@ const QuizRoom = (() => {
       hint.className = 'text-xs text-slate-400';
       hint.innerText = 'Keine Antwortoptionen im Event enthalten – klicke auf „Nächste Runde“ oder prüfe die Live-Events.';
       optionsEl.appendChild(hint);
-      startRoundStopwatch();
+      startRoundStopwatch(q.zeitlimit);
       return;
     }
 
@@ -709,7 +713,7 @@ const QuizRoom = (() => {
       optionsEl.appendChild(btn);
     });
 
-    startRoundStopwatch();
+    startRoundStopwatch(q.zeitlimit);
   }
 
   function handleEvent(event, onSelectAnswer, showOutputFn) {

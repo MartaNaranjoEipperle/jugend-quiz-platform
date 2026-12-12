@@ -22,7 +22,8 @@ public class WebSecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
-            .csrf(csrf -> csrf.ignoringRequestMatchers("/api/game/**", "/api/lobbies/**", "/api/users/**"))
+            // CSRF-Schutz bleibt aktiv; ausgenommen sind nur Registrierung und Login der REST-Schnittstelle (JWT)
+            .csrf(csrf -> csrf.ignoringRequestMatchers("/api/users/register", "/api/users/login"))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(
                     "/",

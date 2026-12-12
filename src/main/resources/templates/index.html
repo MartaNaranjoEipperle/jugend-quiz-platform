@@ -14,6 +14,7 @@
   <script src="https://cdn.jsdelivr.net/npm/stompjs@2.3.3/lib/stomp.min.js"></script>
   <link rel="stylesheet" th:href="@{/css/style.css}" href="/css/style.css">
   <script th:src="@{/js/profile-style.js}" src="/js/profile-style.js" defer></script>
+  <script th:src="@{/js/stats.js}" src="/js/stats.js" defer></script>
   <script th:src="@{/js/quiz-room.js}" src="/js/quiz-room.js" defer></script>
   <script th:src="@{/js/main.js}" src="/js/main.js" defer></script>
 </head>
@@ -128,6 +129,12 @@
         <ol id="highscoreList" class="space-y-1 text-xs text-slate-300">
           <li class="text-slate-400">Lade Highscores...</li>
         </ol>
+      </div>
+
+      <!-- Statistik: eigene Spielhistorie (nur für angemeldete Spieler) -->
+      <div th:if="${currentPlayer != null}" id="statsBox" class="p-4 rounded-2xl bg-slate-900/90 editorial-border space-y-3">
+        <h3 class="text-xs font-bold uppercase tracking-wider text-cyan-400">Meine Statistik</h3>
+        <div data-stats data-limit="5" class="text-xs text-slate-300">Lade Statistik...</div>
       </div>
     </section>
 
