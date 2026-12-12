@@ -43,7 +43,8 @@ Das Profil `h2` nutzt eine lokale In-Memory-Datenbank. Beim Start werden automat
 Der Login funktioniert mit **Benutzername oder E-Mail**. Die Daten gehen beim Beenden verloren und werden
 beim nächsten Start neu erzeugt.
 
-Tests ausführen: `./mvnw test` (nutzt automatisch das Profil `h2`).
+Tests ausführen: `./mvnw test` (nutzt automatisch das Profil `h2`). Die Tests (`ActiveGameStateTest`,
+`SerieUndJokerTest`, `PlayerDtoTest`) laufen ohne Datenbank; Näheres im Abschnitt „Tests“ weiter unten.
 
 ## Start mit der MySQL-Datenbank der TH Lübeck
 
@@ -80,6 +81,17 @@ Demo-Partien werden nur eingefügt, wenn die jeweilige Tabelle leer ist.
    * **Joker „Doppelte Punkte“** (einmal pro Partie): die Punkte der Runde inklusive Serienbonus zählen doppelt –
      aber nur bei richtiger Antwort; bei falscher Antwort ist der Joker verbraucht,
    * Joker gehen nur **vor** der eigenen Antwort und können kombiniert werden.
+
+   **Anzeige im Spiel:**
+   * **Countdown:** Unter der Frage zeigt ein Balken die **verbleibende Zeit** („14 s“); er wechselt von grün über
+     gelb zu rot, bei 0 steht „Zeit abgelaufen“. Der Server beendet die Runde unabhängig davon selbst.
+   * **Bonuspunkte:** Eine Zeile über den Antworten zeigt die Bonuspunkte der laufenden Partie und, ob gerade mehrere
+     Antworten hintereinander richtig waren („Gerade 2 richtig hintereinander – die nächste richtige Antwort gibt
+     +20 Bonus“). Nach dem Spielende steht dort die Summe der Bonuspunkte der Partie.
+   * **Sound:** Kurze Effekte für richtige und falsche Antwort, ein Ticken in den letzten 5 Sekunden und ein Jingle
+     zum Spielende. Die Töne werden im Browser erzeugt (Web Audio API, `static/js/sound.js`), es werden keine
+     Audiodateien benötigt. Der Knopf „Ton an/aus“ neben der Zeitanzeige schaltet sie stumm; die Einstellung
+     bleibt im Browser gespeichert.
 6. **Statistiken:** Nach der letzten Runde erscheint das Raum-Ranking. Auf der Startseite stehen die globale
    **Highscore-Liste** (Top 10) und **„Meine Statistik“** (gespielt, gewonnen, verloren, Siegquote, beste Punktzahl, längste Serie, letzte Partien mit Platz, Serie und Jokern).
    Der Sieger einer Partie ist, wer die höchste Punktzahl hat.
@@ -92,6 +104,17 @@ Demo-Partien werden nur eingefügt, wenn die jeweilige Tabelle leer ist.
 **Verbindungsabbruch:** Schließt ein Spieler mitten im Spiel den Tab, wird er aus Lobby und Partie entfernt, die
 anderen spielen weiter. Bleibt nur ein Spieler übrig, endet die Partie und wird gewertet. Beim Schließen oder
 Neuladen während einer laufenden Partie warnt der Browser.
+
+## Tests
+
+`./mvnw test` führt alle Tests aus; sie brauchen weder Datenbank noch laufenden Server.
+
+| Testklasse | Was geprüft wird |
+|---|---|
+| `ActiveGameStateTest` | Antwort nur einmal pro Spieler und Runde, Rundenende, Zeitablauf, ausgeschiedene Spieler, Punkteformel, **Nebenläufigkeit** (16 Threads senden gleichzeitig dieselbe Antwort – genau eine zählt), Serie und Joker |
+| `SerieUndJokerTest` | Bonus-Tabelle und Deckelung bei +50, Serie bricht bei falscher Antwort und Zeitablauf ab, Serien der Spieler sind unabhängig, beste Serie, „Doppelte Punkte“ inkl. Bonus und bei falscher Antwort, Joker nur in der eigenen Runde, Spielernamen ohne Beachtung der Groß-/Kleinschreibung, Antworten nach Spielende |
+| `PlayerDtoTest` | Das an den Client gesendete `PlayerDto` enthält weder Passwort noch E-Mail |
+| `DemoApplicationTests` | Der Spring-Kontext startet |
 
 ## Architektur in Kürze
 
@@ -116,6 +139,19 @@ REST-Endpunkte (Auswahl): `POST /api/users/register|login|logout|heartbeat`, `GE
 `GET /api/stats/me` (Statistik + Historie), Profil: `GET /api/profile/me`, `PUT /color`, `PUT /password`,
 `POST|DELETE /avatar`, `DELETE /api/profile` (Konto löschen); öffentlich: `GET /api/profile/avatar/{username}`,
 `GET /api/profile/styles`.
+
+### Zuständigkeit der Controller und DTOs
+
+* `UserController` (`/api/users`): Registrierung, Login (JWT), Logout, Heartbeat.
+* `LobbyController` (`/api/lobbies`): Lobbys anlegen, auflisten, beitreten, verlassen.
+* `GameController` (`/api/game`): Spielstatus, Fragen, Highscores, Bilder zu Fragen.
+* `StatsController` (`/api/stats`): persönliche Statistik und Spielhistorie.
+* `ProfileController` (`/api/profile`): Profilbild (Upload/Abruf), Namensfarbe, Passwort, Konto löschen.
+* `ViewController`: liefert nur die Thymeleaf-Seiten. `POST /process_signup` ist der Formular-Weg der Webseite
+  (leitet auf eine Seite weiter), `POST /api/users/register` ist dieselbe Registrierung als JSON-Schnittstelle
+  (liefert ein `PlayerDto`). Beide rufen `GameService.registerPlayer(...)` auf; die Logik gibt es nur einmal.
+* An den Client werden nur DTOs gesendet (`PlayerDto`, `LobbySummaryDto`, `StatistikDto`, …), nie die
+  Entität `Player` – so gelangen weder Passwort-Hash noch E-Mail-Adresse nach außen.
 
 ### Nebenläufigkeit und Race Conditions
 
