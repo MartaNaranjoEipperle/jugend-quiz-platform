@@ -68,12 +68,20 @@ Demo-Partien werden nur eingefügt, wenn die jeweilige Tabelle leer ist.
 3. **Lobby erstellen:** „Lobby Code generieren“ → der 6-stellige Code erscheint (Anna ist Host).
 4. **Zweiter Spieler:** in einem *privaten Fenster* (oder anderen Browser) als `ben` einloggen und
    die Lobby unter „Offene Lobbys“ bzw. per Code betreten.
-5. **Spiel starten:** Der Host wählt eine Kategorie (oder „Profi“ = alle) und startet. Je Frage gibt es ein
+5. **Spiel starten:** Der Host wählt eine Kategorie (oder „Profi“ = alle), optional die Anzahl der Runden (5–20) und startet. Je Frage gibt es ein
    Zeitlimit (20 s); schnell und richtig antworten bringt mehr Punkte (max. 100, min. 10). Die Zeit misst der
    Server. Wer nicht rechtzeitig antwortet, bekommt 0 Punkte, die Runde bleibt nie hängen. Die nächste Runde
    beginnt, sobald alle geantwortet haben (oder das Zeitlimit abgelaufen ist).
+   **Punkte und Joker** (alles wird vom Server berechnet):
+   * richtige Antwort: 100 Punkte minus Antwortsekunden, mindestens 10; falsch oder zu spät: 0,
+   * **Serienbonus:** ab der 2. richtigen Antwort in Folge +10, dann +20 … bis höchstens +50; eine falsche Antwort
+     oder ein Zeitablauf setzt die Serie zurück,
+   * **Joker 50:50** (einmal pro Partie): blendet zwei falsche Antworten der aktuellen Frage aus,
+   * **Joker „Doppelte Punkte“** (einmal pro Partie): die Punkte der Runde inklusive Serienbonus zählen doppelt –
+     aber nur bei richtiger Antwort; bei falscher Antwort ist der Joker verbraucht,
+   * Joker gehen nur **vor** der eigenen Antwort und können kombiniert werden.
 6. **Statistiken:** Nach der letzten Runde erscheint das Raum-Ranking. Auf der Startseite stehen die globale
-   **Highscore-Liste** (Top 10) und **„Meine Statistik“** (gespielt, gewonnen, verloren, Siegquote, letzte Partien).
+   **Highscore-Liste** (Top 10) und **„Meine Statistik“** (gespielt, gewonnen, verloren, Siegquote, beste Punktzahl, längste Serie, letzte Partien mit Platz, Serie und Jokern).
    Der Sieger einer Partie ist, wer die höchste Punktzahl hat.
 7. **Profil:** Klick auf den eigenen Namen oben rechts → `/profile`: Profilbild hochladen (PNG/JPG/WebP, max. 1 MB;
    ohne Bild erscheint ein Standard-Männchen), Namensfarbe wählen (der Benutzername selbst ist unveränderlich),
@@ -118,6 +126,8 @@ REST-Endpunkte (Auswahl): `POST /api/users/register|login|logout|heartbeat`, `GE
 * **Spielverlauf (RAM):** `ActiveGameState` ist per `synchronized` geschützt. Eine Antwort wird atomar geprüft und
   eingetragen (keine Doppelwertung), „Nächste Runde“ schaltet bei gleichzeitigen Klicks genau einmal weiter,
   das Spielende wird genau einmal gewertet. Unit-Tests: `ActiveGameStateTest` (inkl. 16 parallele Threads).
+* **Joker und Serie:** Einsatz und Wertung laufen atomar im synchronisierten Spielzustand; ein Joker kann nicht doppelt
+  eingesetzt werden, auch nicht durch gleichzeitige Anfragen. Fehlgeschlagene Joker werden nicht verbraucht.
 * **Server-Timer:** Ein `ScheduledExecutorService` beendet jede Runde nach Ablauf des Zeitlimits.
 * **Sicherheit:** Der Absender von Spielzügen und Lobby-Beitritten kommt aus der angemeldeten Session, nicht aus
   der Nachricht. CSRF-Schutz ist aktiv (ausgenommen nur Register/Login der REST-API mit JWT).

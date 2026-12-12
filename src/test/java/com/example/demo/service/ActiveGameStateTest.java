@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -174,5 +175,96 @@ class ActiveGameStateTest {
         state.registerAnswer(antwort("anna", true, 50));
         assertEquals("{\"anna\":50,\"ben\":0}", GameService.formatScoresJson(state.getPunktestand()));
         assertEquals("{}", GameService.formatScoresJson(java.util.Map.of()));
+    }
+
+    // ------------------------------------------------------------------ Serie und Joker
+
+    private static Frage frageMitVierOptionen(long id) {
+        Frage f = new Frage();
+        f.setId(id);
+        f.setZeitlimit(20);
+        List<Antwortoption> optionen = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            Antwortoption o = new Antwortoption();
+            o.setId(id * 10 + i);
+            o.setRichtig(i == 0);
+            optionen.add(o);
+        }
+        f.setOptionen(optionen);
+        return f;
+    }
+
+    private static ActiveGameState spielMitVierOptionen(int fragen, String... spieler) {
+        List<Frage> liste = new ArrayList<>();
+        for (int i = 1; i <= fragen; i++) {
+            liste.add(frageMitVierOptionen(i));
+        }
+        ActiveGameState state = new ActiveGameState("ABC123", spieler[0], "Profi", liste, List.of(spieler));
+        state.naechsteRunde();
+        return state;
+    }
+
+    @Test
+    void serienbonusWaechstStufenweiseUndBrichtBeiFehlerAb() {
+        ActiveGameState state = spielMitVierOptionen(5, "anna", "ben");
+        GegebeneAntwort r1 = antwort("anna", true, 90);
+        state.registerAnswer(r1);
+        assertEquals(0, r1.getStreakBonus());
+
+        state.naechsteRunde();
+        GegebeneAntwort r2 = antwort("anna", true, 90);
+        state.registerAnswer(r2);
+        assertEquals(10, r2.getStreakBonus());
+        assertEquals(100, r2.getPunkte());
+        assertEquals(190, r2.getGesamtPunkte());
+
+        state.naechsteRunde();
+        GegebeneAntwort r3 = antwort("anna", false, 0);
+        state.registerAnswer(r3);
+        assertEquals(0, r3.getSerie());
+        assertEquals(2, state.getBesteSerie("anna"));
+    }
+
+    @Test
+    void doppeltJokerVerdoppeltPunktenurEinmalProPartie() {
+        ActiveGameState state = spielMitVierOptionen(4, "anna", "ben");
+        state.useDouble("anna");
+        GegebeneAntwort a = antwort("anna", true, 90);
+        state.registerAnswer(a);
+        assertTrue(a.isVerdoppelt());
+        assertEquals(180, a.getPunkte());
+
+        state.naechsteRunde();
+        assertThrows(IllegalStateException.class, () -> state.useDouble("anna"));
+    }
+
+    @Test
+    void keinJokerNachDerEigenenAntwortOderAlsNichtTeilnehmer() {
+        ActiveGameState state = spielMitVierOptionen(3, "anna", "ben");
+        state.registerAnswer(antwort("anna", true, 80));
+        assertThrows(IllegalStateException.class, () -> state.useDouble("anna"));
+        assertThrows(IllegalStateException.class, () -> state.useFiftyFifty("anna"));
+        assertThrows(IllegalStateException.class, () -> state.useDouble("mallory"));
+    }
+
+    @Test
+    void fiftyFiftyBlendetZweiFalscheOptionenNurFuerDenNutzerAus() {
+        ActiveGameState state = spielMitVierOptionen(3, "anna", "ben");
+        List<Long> weg = state.useFiftyFifty("anna");
+        Long richtigeId = state.getAktuelleRunde().getFrage().getOptionen().get(0).getId();
+
+        assertEquals(2, weg.size());
+        assertFalse(weg.contains(richtigeId), "die richtige Antwort darf nie ausgeblendet werden");
+        assertTrue(state.istOptionAusgeblendet("anna", weg.get(0)));
+        assertFalse(state.istOptionAusgeblendet("ben", weg.get(0)));
+        assertThrows(IllegalStateException.class, () -> state.useFiftyFifty("anna"));
+        assertEquals(1, state.getJokerGenutzt("anna"));
+    }
+
+    @Test
+    void fiftyFiftyBleibtBeiZuWenigOptionenErhalten() {
+        ActiveGameState state = spiel("anna", "ben"); // nur 2 Optionen
+        assertThrows(IllegalStateException.class, () -> state.useFiftyFifty("anna"));
+        assertEquals(0, state.getJokerGenutzt("anna"), "ein fehlgeschlagener Joker wird nicht verbraucht");
     }
 }

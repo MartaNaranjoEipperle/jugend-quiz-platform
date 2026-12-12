@@ -73,7 +73,9 @@ public class DataSeeder {
     private static void ergebnis(SpielErgebnisRepository repo, Player player, String lobbyCode, String kategorie,
                                  LocalDateTime zeit, int punkte, int rang, int anzahlSpieler,
                                  int richtig, int runden) {
+        int serie = Math.max(1, richtig / 3);   // Demo-Werte für Serie und Joker
+        int joker = rang == 1 ? 2 : 1;
         repo.save(new SpielErgebnis(player, lobbyCode, kategorie, zeit, punkte, rang, anzahlSpieler,
-                rang == 1, richtig, runden));
+                rang == 1, richtig, runden, serie, joker));
     }
 }

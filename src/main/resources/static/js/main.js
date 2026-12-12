@@ -21,6 +21,9 @@ const csrfHeader = headerMeta ? headerMeta.getAttribute('content') : 'X-CSRF-TOK
 /** Anzeigename mit großem Anfangsbuchstaben (nur Darstellung, nicht der gespeicherte Name). */
 const dn = (name) => (window.PlayerStyle ? PlayerStyle.display(name) : name);
 
+/** Vom Host gewählte Rundenzahl (0 = Standard der Kategorie). */
+let chosenRounds = 0;
+
 let stompClient = null;
 let lobbySub = null;
 let gameSub = null;
@@ -731,6 +734,29 @@ function renderCategoryPicker(activeSelection = null) {
       : '1. Kategorie (wartet auf Auswahl durch den Host)';
   picker.appendChild(title);
 
+  if (amIHost) {
+    const roundsRow = document.createElement('div');
+    roundsRow.className = 'flex items-center gap-2 text-xs text-slate-300';
+    const roundsLabel = document.createElement('label');
+    roundsLabel.htmlFor = 'roundsSelect';
+    roundsLabel.textContent = 'Anzahl Runden:';
+    const roundsSelect = document.createElement('select');
+    roundsSelect.id = 'roundsSelect';
+    roundsSelect.className = 'bg-slate-900 border border-white/10 rounded-lg px-2 py-1 text-white';
+    [[0, 'Standard'], [5, '5'], [10, '10'], [15, '15'], [20, '20']].forEach(([value, text]) => {
+      const option = document.createElement('option');
+      option.value = String(value);
+      option.textContent = text;
+      option.selected = value === chosenRounds;
+      roundsSelect.appendChild(option);
+    });
+    roundsSelect.addEventListener('change', () => {
+      chosenRounds = parseInt(roundsSelect.value, 10) || 0;
+    });
+    roundsRow.append(roundsLabel, roundsSelect);
+    picker.appendChild(roundsRow);
+  }
+
   const profiBtn = document.createElement('button');
   profiBtn.type = 'button';
   profiBtn.disabled = !amIHost;
@@ -1030,7 +1056,8 @@ function sendStartGame(sender, category = 'PROFI') {
   stompClient.send(`/app/game/${currentLobbyCode}/move`, {}, JSON.stringify({
     type: 'START_GAME',
     sender,
-    payload: category
+    payload: category,
+    rounds: chosenRounds
   }));
 }
 
@@ -1047,6 +1074,17 @@ function sendAnswer(sender, questionId, answerOptionId) {
     questionId,
     answerOptionId,
     responseTimeMs
+  }));
+}
+
+/** Joker einsetzen ("FIFTY_FIFTY" oder "DOUBLE"); der Server prüft und bestätigt per JOKER_USED. */
+function sendJoker(sender, jokerType) {
+  if (!stompClient || !currentLobbyCode || !stompClient.connected) return;
+  sendHeartbeat();
+  stompClient.send(`/app/game/${currentLobbyCode}/move`, {}, JSON.stringify({
+    type: 'USE_JOKER',
+    sender,
+    payload: jokerType
   }));
 }
 

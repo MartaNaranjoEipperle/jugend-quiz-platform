@@ -11,6 +11,14 @@ public class GegebeneAntwort {
     private long antwortzeitMs;
     private boolean richtig;
     private int punkte;
+    /** Zusatzpunkte für eine Serie richtiger Antworten (vor einer evtl. Verdopplung). */
+    private int streakBonus;
+    /** Wurde der Joker "Doppelte Punkte" für diese Antwort eingesetzt? */
+    private boolean verdoppelt;
+    /** Länge der aktuellen Serie richtiger Antworten nach dieser Antwort. */
+    private int serie;
+    /** Gesamtpunkte des Spielers in der Partie nach dieser Antwort. */
+    private int gesamtPunkte;
 
     public GegebeneAntwort() {
     }
@@ -32,4 +40,16 @@ public class GegebeneAntwort {
 
     public int getPunkte() { return punkte; }
     public void setPunkte(int punkte) { this.punkte = punkte; }
+
+    public int getStreakBonus() { return streakBonus; }
+    public void setStreakBonus(int streakBonus) { this.streakBonus = streakBonus; }
+
+    public boolean isVerdoppelt() { return verdoppelt; }
+    public void setVerdoppelt(boolean verdoppelt) { this.verdoppelt = verdoppelt; }
+
+    public int getSerie() { return serie; }
+    public void setSerie(int serie) { this.serie = serie; }
+
+    public int getGesamtPunkte() { return gesamtPunkte; }
+    public void setGesamtPunkte(int gesamtPunkte) { this.gesamtPunkte = gesamtPunkte; }
 }

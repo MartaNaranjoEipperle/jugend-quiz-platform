@@ -513,7 +513,8 @@ public class GameService {
      * Wertet die Antwort eines Spielers in der aktuellen Runde aus und vergibt Punkte.
      * Die Antwortzeit misst der <b>Server</b> (Rundenstart bis Eingang der Antwort), damit der Client
      * sie nicht fälschen kann. Antworten nach Ablauf des Zeitlimits geben 0 Punkte. Pro Spieler und
-     * Runde ist nur eine Antwort erlaubt; Prüfung und Eintrag erfolgen atomar.
+     * Runde ist nur eine Antwort erlaubt; Prüfung und Eintrag erfolgen atomar. Serienbonus und der
+     * Joker "Doppelte Punkte" werden beim Eintragen im Spielzustand berücksichtigt.
      *
      * @param questionId Frage, auf die sich die Antwort bezieht (verhindert Antworten auf eine schon beendete Runde)
      * @throws IllegalStateException bei ungültigem Zustand (kein Spiel, falsche Runde, doppelte Antwort, kein Teilnehmer)
@@ -535,6 +536,9 @@ public class GameService {
             }
             if (!gameState.hatSpieler(username)) {
                 throw new IllegalStateException("Spieler nimmt an diesem Spiel nicht teil: " + username);
+            }
+            if (gameState.istOptionAusgeblendet(username, answerOptionId)) {
+                throw new IllegalStateException("Diese Antwortoption wurde per 50:50 ausgeblendet.");
             }
 
             Antwortoption gewaehlteOption = frage.getOptionen().stream()
@@ -559,6 +563,28 @@ public class GameService {
             }
             return antwort;
         }
+    }
+
+    /**
+     * Setzt einen Joker für den Spieler ein ({@code FIFTY_FIFTY} oder {@code DOUBLE}).
+     *
+     * @return Antworttext für die Clients: {@code FIFTY_FIFTY:<id>,<id>} bzw. {@code DOUBLE}
+     * @throws IllegalStateException wenn der Joker nicht einsetzbar ist (verbraucht, schon geantwortet, ...)
+     */
+    public String useJoker(String lobbyCode, String username, String jokerType) {
+        ActiveGameState gameState = activeGames.get(code(lobbyCode));
+        if (gameState == null) {
+            throw new IllegalStateException("Kein aktives Spiel für Lobby: " + lobbyCode);
+        }
+        if ("FIFTY_FIFTY".equals(jokerType)) {
+            List<Long> ids = gameState.useFiftyFifty(username);
+            return "FIFTY_FIFTY:" + ids.stream().map(String::valueOf).collect(Collectors.joining(","));
+        }
+        if ("DOUBLE".equals(jokerType)) {
+            gameState.useDouble(username);
+            return "DOUBLE";
+        }
+        throw new IllegalStateException("Unbekannter Joker: " + jokerType);
     }
 
     /**
@@ -626,7 +652,8 @@ public class GameService {
             playerRepository.save(player);
             ergebnisRepository.save(new SpielErgebnis(player, lobbyCode, state.getKategorie(), jetzt,
                     punkte, rang, anzahlSpieler, gewonnen,
-                    state.richtigeAntworten(eintrag.getKey()), state.getGesamtRunden()));
+                    state.richtigeAntworten(eintrag.getKey()), state.getGesamtRunden(),
+                    state.getBesteSerie(eintrag.getKey()), state.getJokerGenutzt(eintrag.getKey())));
         }
 
         lobbyRepository.findByLobbyCode(lobbyCode).ifPresent(lobby -> {

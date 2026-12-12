@@ -23,14 +23,15 @@ window.Stats = (() => {
       container.append(el('p', 'text-xs text-slate-400', 'Noch keine Partie gespielt – starte ein Spiel, um deine Statistik zu füllen.'));
       return;
     }
-    const grid = el('div', 'grid grid-cols-3 gap-2');
+    const grid = el('div', 'grid grid-cols-3 sm:grid-cols-4 gap-2');
     grid.append(
       tile('Gespielt', data.gespielt),
       tile('Gewonnen', data.gewonnen),
       tile('Verloren', data.verloren),
       tile('Siegquote', `${data.siegquoteProzent}%`),
       tile('Bester Score', data.besterScore),
-      tile('Gesamtpunkte', data.gesamtPunkte)
+      tile('Gesamtpunkte', data.gesamtPunkte),
+      tile('Längste Serie', data.laengsteSerie)
     );
     container.append(grid);
 
@@ -38,7 +39,7 @@ window.Stats = (() => {
     (data.letzteSpiele || []).slice(0, limit).forEach((g) => {
       const li = el('li', 'flex items-center justify-between bg-slate-950/70 rounded-lg px-3 py-1.5 gap-2');
       const left = el('span', 'text-slate-300', `${g.datum} · ${g.kategorie}`);
-      const mid = el('span', 'text-slate-400', `Platz ${g.rang}/${g.anzahlSpieler} · ${g.richtig}/${g.runden} richtig`);
+      const mid = el('span', 'text-slate-400', `Platz ${g.rang}/${g.anzahlSpieler} · ${g.richtig}/${g.runden} richtig · Serie ${g.besteSerie} · ${g.joker} Joker`);
       const right = el('span', g.gewonnen ? 'font-bold text-emerald-400' : 'font-bold text-rose-300',
         `${g.punkte} Pkt · ${g.gewonnen ? 'Sieg' : 'Niederlage'}`);
       li.append(left, mid, right);

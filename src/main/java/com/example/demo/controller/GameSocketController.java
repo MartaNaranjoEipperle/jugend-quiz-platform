@@ -121,6 +121,9 @@ public class GameSocketController {
                 boolean isProfi = "PROFI".equalsIgnoreCase(requestedCategory)
                         || "MASTER".equalsIgnoreCase(requestedCategory);
                 int rundenAnzahl = isProfi ? 20 : 10;
+                if (move.getRounds() >= 3 && move.getRounds() <= 20) {
+                    rundenAnzahl = move.getRounds(); // Wunsch des Hosts (3 bis 20 Runden)
+                }
 
                 Runde ersteRunde = gameService.startGame(lobbyCode, requestedCategory, rundenAnzahl);
                 ActiveGameState state = gameService.getActiveGameState(lobbyCode);
@@ -144,13 +147,24 @@ public class GameSocketController {
                 );
                 ActiveGameState state = gameService.getActiveGameState(lobbyCode);
                 move.setType("ANSWER_SUBMITTED");
-                move.setPayload("richtig=" + bewertet.isRichtig() + ", punkte=" + bewertet.getPunkte());
+                move.setPayload("richtig=" + bewertet.isRichtig()
+                        + ", punkte=" + bewertet.getPunkte()
+                        + ", bonus=" + bewertet.getStreakBonus()
+                        + ", doppelt=" + bewertet.isVerdoppelt()
+                        + ", serie=" + bewertet.getSerie()
+                        + ", gesamt=" + bewertet.getGesamtPunkte());
                 if (state != null) {
                     List<String> names = state.getSpielerNamen();
                     move.setPlayers(names);
                     move.setAnsweredCount(state.getAnzahlAntwortenInAktuellerRunde());
                     move.setTotalPlayers(names.size());
                 }
+            }
+            case "USE_JOKER" -> {
+                // Antwort: JOKER_USED mit FIFTY_FIFTY:<ids> bzw. DOUBLE; ungültige Joker-Wünsche werden verworfen
+                String result = gameService.useJoker(lobbyCode, sender, move.getPayload());
+                move.setType("JOKER_USED");
+                move.setPayload(result);
             }
             case "NEXT_ROUND" -> {
                 ActiveGameState currentState = gameService.getActiveGameState(lobbyCode);

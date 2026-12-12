@@ -17,6 +17,8 @@ public class GameEventMessage {
     private Long answerOptionId;
     private long responseTimeMs;
     private String payload;
+    /** Vom Host gewünschte Rundenzahl beim Spielstart (0 = Standard der Kategorie). */
+    private int rounds;
 
     public GameEventMessage() {
     }
@@ -100,4 +102,7 @@ public class GameEventMessage {
     public void setPayload(String payload) {
         this.payload = payload;
     }
+
+    public int getRounds() { return rounds; }
+    public void setRounds(int rounds) { this.rounds = rounds; }
 }

@@ -221,10 +221,7 @@ const QuizRoom = (() => {
     if (lobbyView) lobbyView.classList.add('hidden');
     if (roomView) roomView.classList.remove('hidden');
     if (roomCodeBadge) roomCodeBadge.innerText = lobbyCode;
-    const label = (s) => (limitSeconds
-      ? (s >= limitSeconds ? 'Zeit abgelaufen' : `Zeit: ${s}s von ${limitSeconds}s`)
-      : `Zeit: ${s}s`);
-    if (timerBadge) timerBadge.innerText = label(0);
+    if (timerBadge) timerBadge.innerText = 'Zeit: 0s';
 
     activePlayers = new Set();
     if (username) {
@@ -325,7 +322,10 @@ const QuizRoom = (() => {
     const timerBadge = document.getElementById('timerBadge');
     let elapsedSeconds = 0;
 
-    if (timerBadge) timerBadge.innerText = 'Zeit: 0s';
+    const label = (seconds) => (limitSeconds
+      ? (seconds >= limitSeconds ? 'Zeit abgelaufen' : `Zeit: ${seconds}s von ${limitSeconds}s`)
+      : `Zeit: ${seconds}s`);
+    if (timerBadge) timerBadge.innerText = label(0);
 
     timerInterval = setInterval(() => {
       elapsedSeconds += 1;
@@ -615,7 +615,8 @@ const QuizRoom = (() => {
       categoryEl.innerText = q.kategorie?.name || q.category || 'Allein Wohnen';
     }
     if (metaEl) {
-      metaEl.innerText = roundCount > 0 ? `Runde ${roundCount} · Ohne Zeitlimit` : 'Ohne Zeitlimit';
+      const limitText = q.zeitlimit ? `${q.zeitlimit}s Zeitlimit` : 'Ohne Zeitlimit';
+      metaEl.innerText = roundCount > 0 ? `Runde ${roundCount} · ${limitText}` : limitText;
     }
     questionEl.innerText = qText;
 
@@ -646,6 +647,7 @@ const QuizRoom = (() => {
     options.forEach((opt, idx) => {
       const btn = document.createElement('button');
       btn.type = 'button';
+      btn.dataset.optionId = String(opt.id); // wird für den Joker 50:50 benötigt
       btn.className = 'w-full flex items-center gap-3 text-left px-4 py-3 rounded-xl bg-slate-800/90 hover:bg-blue-700 border border-white/10 text-xs md:text-sm font-semibold text-white transition-all';
 
       const badge = document.createElement('span');
@@ -662,6 +664,7 @@ const QuizRoom = (() => {
       btn.addEventListener('click', () => {
         stopTimer();
         answeredCount += 1;
+        if (window.Jokers) Jokers.onAnswered();
 
         const elapsedMs = questionShownAt ? performance.now() - questionShownAt : 0;
         const hasCorrectFlag = typeof opt.richtig === 'boolean';
@@ -713,7 +716,48 @@ const QuizRoom = (() => {
       optionsEl.appendChild(btn);
     });
 
+    if (window.Jokers) Jokers.onQuestionRendered(optionsEl);
     startRoundStopwatch(q.zeitlimit);
+  }
+
+  /**
+   * Übernimmt die vom Server berechnete Wertung (serverseitige Zeit, Serienbonus, Joker) für den
+   * eigenen Spieler und ersetzt damit die lokale Schätzung in Punktestand und Rückmeldung.
+   */
+  function applyOwnResult(event) {
+    if (!window.Jokers || !event.sender || !currentUsername) return;
+    if (event.sender.toLowerCase() !== currentUsername.toLowerCase()) return;
+    const result = Jokers.parsePayload(event.payload);
+    if (!result) return;
+
+    if (typeof result.gesamt === 'number') {
+      localPoints = result.gesamt;
+      updateScoreDisplay();
+    }
+    const last = roundHistory[roundHistory.length - 1];
+    if (last) {
+      last.points = result.punkte;
+      last.isCorrect = result.richtig;
+    }
+    Jokers.setSerie(result.serie);
+
+    const feedbackBox = document.getElementById('feedbackBox');
+    if (feedbackBox) {
+      let text;
+      if (result.richtig) {
+        text = `Richtig! +${result.punkte} Punkte`;
+        const details = [];
+        if (result.bonus > 0) details.push(`Serienbonus +${result.bonus}`);
+        if (result.doppelt) details.push('Doppelte Punkte ×2');
+        if (details.length > 0) text += ` (${details.join(', ')})`;
+        text += '.';
+      } else {
+        text = 'Leider falsch oder zu spät (0 Punkte).';
+      }
+      const erklaerung = currentQuestion && currentQuestion.erklaerung ? ` ${currentQuestion.erklaerung}` : '';
+      feedbackBox.classList.remove('hidden');
+      feedbackBox.innerText = text + erklaerung;
+    }
   }
 
   function handleEvent(event, onSelectAnswer, showOutputFn) {
@@ -725,6 +769,7 @@ const QuizRoom = (() => {
     if (event.type === 'GAME_STARTED') {
       gameActive = true;
       resetRunStats();
+      if (window.Jokers) Jokers.reset();
       participatedInRun = true;
       roundCount = 1;
     } else if (event.type === 'NEXT_ROUND') {
@@ -759,6 +804,11 @@ const QuizRoom = (() => {
       return;
     }
 
+    if (event.type === 'JOKER_USED') {
+      if (window.Jokers) Jokers.handleEvent(event);
+      return;
+    }
+
     if (
       event.type === 'NOT_HOST' ||
       event.type === 'NOT_ENOUGH_PLAYERS' ||
@@ -772,6 +822,7 @@ const QuizRoom = (() => {
     }
 
     if (event.type === 'ANSWER_SUBMITTED') {
+      applyOwnResult(event);
       if (feedbackBox && typeof event.totalPlayers === 'number' && event.totalPlayers > 0) {
         feedbackBox.classList.remove('hidden');
         const currentText = feedbackBox.innerText ? `${feedbackBox.innerText} · ` : '';

@@ -45,11 +45,17 @@ public class SpielErgebnis {
     private int richtigeAntworten;
     private int anzahlRunden;
 
+    /** Längste Serie richtiger Antworten in dieser Partie. */
+    private int besteSerie;
+
+    /** Anzahl eingesetzter Joker (0 bis 2). */
+    private int jokerGenutzt;
+
     public SpielErgebnis() {}
 
     public SpielErgebnis(Player player, String lobbyCode, String kategorie, LocalDateTime gespieltAm,
                          int punkte, int rang, int anzahlSpieler, boolean gewonnen,
-                         int richtigeAntworten, int anzahlRunden) {
+                         int richtigeAntworten, int anzahlRunden, int besteSerie, int jokerGenutzt) {
         this.player = player;
         this.lobbyCode = lobbyCode;
         this.kategorie = kategorie;
@@ -60,6 +66,8 @@ public class SpielErgebnis {
         this.gewonnen = gewonnen;
         this.richtigeAntworten = richtigeAntworten;
         this.anzahlRunden = anzahlRunden;
+        this.besteSerie = besteSerie;
+        this.jokerGenutzt = jokerGenutzt;
     }
 
     public Long getId() { return id; }
@@ -73,4 +81,6 @@ public class SpielErgebnis {
     public boolean isGewonnen() { return gewonnen; }
     public int getRichtigeAntworten() { return richtigeAntworten; }
     public int getAnzahlRunden() { return anzahlRunden; }
+    public int getBesteSerie() { return besteSerie; }
+    public int getJokerGenutzt() { return jokerGenutzt; }
 }

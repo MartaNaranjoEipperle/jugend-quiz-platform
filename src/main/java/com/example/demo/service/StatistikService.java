@@ -37,6 +37,7 @@ public class StatistikService {
         int gespielt = alle.size();
         int gewonnen = (int) alle.stream().filter(SpielErgebnis::isGewonnen).count();
         int bester = alle.stream().mapToInt(SpielErgebnis::getPunkte).max().orElse(0);
+        int serie = alle.stream().mapToInt(SpielErgebnis::getBesteSerie).max().orElse(0);
         int quote = gespielt == 0 ? 0 : Math.round(gewonnen * 100f / gespielt);
         int gesamt = playerRepository.findById(playerId).map(Player::getScore).orElse(0);
 
@@ -45,9 +46,10 @@ public class StatistikService {
                 .map(e -> new SpielErgebnisDto(
                         e.getGespieltAm() != null ? e.getGespieltAm().format(DATUM) : "",
                         e.getKategorie(), e.getPunkte(), e.getRang(), e.getAnzahlSpieler(),
-                        e.isGewonnen(), e.getRichtigeAntworten(), e.getAnzahlRunden()))
+                        e.isGewonnen(), e.getRichtigeAntworten(), e.getAnzahlRunden(),
+                        e.getBesteSerie(), e.getJokerGenutzt()))
                 .toList();
 
-        return new StatistikDto(gespielt, gewonnen, gespielt - gewonnen, quote, gesamt, bester, letzte);
+        return new StatistikDto(gespielt, gewonnen, gespielt - gewonnen, quote, gesamt, bester, serie, letzte);
     }
 }
