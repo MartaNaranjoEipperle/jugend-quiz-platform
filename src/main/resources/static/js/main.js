@@ -350,7 +350,9 @@ async function loadHighscores() {
       const name = document.createElement('span');
       name.className = 'flex items-center gap-2';
       const img = document.createElement('img');
-      img.src = `/api/profile/avatar/${encodeURIComponent(p.username)}`;
+      // Der Zeitabschnitt (10 s) in der URL verhindert, dass der Browser ein altes Profilbild wiederverwendet,
+      // obwohl der Spieler inzwischen ein neues gespeichert hat.
+      img.src = `/api/profile/avatar/${encodeURIComponent(p.username)}?v=${Math.floor(Date.now() / 10000)}`;
       img.alt = '';
       img.className = 'w-5 h-5 rounded-full object-cover';
       const label = document.createElement('span');
@@ -468,6 +470,8 @@ document.addEventListener('DOMContentLoaded', () => {
         hideLobbySetupPanels();
         return;
       }
+      // Lobby ist offen (z. B. nach Spielende): Chat wieder einblenden
+      if (currentLobbyCode) getOrCreateLobbyChatBox().classList.remove('hidden');
       renderCategoryPicker(state.selectedCategory);
       if (
         state.amIHost &&
@@ -513,7 +517,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       const chosen = typeof QuizRoom !== 'undefined' ? QuizRoom.getSelectedCategory() : null;
       if (!chosen) {
-        showOutput('Bitte zuerst eine Kategorie oder „Profi“ auswählen.', true);
+        showOutput('Bitte zuerst eine Kategorie, „Profi“ oder „Mini“ auswählen.', true);
         return;
       }
 
@@ -730,7 +734,7 @@ function renderCategoryPicker(activeSelection = null) {
   title.innerText = amIHost
     ? '1. Kategorie wählen – danach „Spiel starten“ klicken'
     : activeSelection
-      ? `Aktuelle Auswahl des Hosts: ${activeSelection === 'PROFI' ? 'Profi – 20 Fragen Mix' : activeSelection}`
+      ? `Aktuelle Auswahl des Hosts: ${activeSelection === 'PROFI' ? 'Profi – 20 Fragen Mix' : activeSelection === 'MINI' ? 'Mini – 5 Fragen Mix' : activeSelection}`
       : '1. Kategorie (wartet auf Auswahl durch den Host)';
   picker.appendChild(title);
 
@@ -775,6 +779,25 @@ function renderCategoryPicker(activeSelection = null) {
     });
   }
   picker.appendChild(profiBtn);
+
+  const miniBtn = document.createElement('button');
+  miniBtn.type = 'button';
+  miniBtn.disabled = !amIHost;
+  const isMiniSelected = activeSelection === 'MINI';
+  miniBtn.className = `w-full px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 text-slate-950 font-extrabold text-xs md:text-sm transition-all shadow ${
+    isMiniSelected ? 'ring-2 ring-white' : ''
+  } ${amIHost ? 'hover:brightness-110' : 'opacity-65 cursor-not-allowed'}`;
+  miniBtn.innerText = isMiniSelected
+    ? '✓ Mini – 5 Fragen Mix (ausgewählt)'
+    : 'Mini – 5 Fragen Mix (schnelle Runde)';
+  if (amIHost) {
+    miniBtn.addEventListener('click', () => {
+      if (typeof QuizRoom !== 'undefined') {
+        QuizRoom.setSelectedCategory('MINI', true);
+      }
+    });
+  }
+  picker.appendChild(miniBtn);
 
   if (categories.length > 0) {
     const grid = document.createElement('div');

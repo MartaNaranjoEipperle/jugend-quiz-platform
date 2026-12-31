@@ -69,7 +69,7 @@ Demo-Partien werden nur eingefügt, wenn die jeweilige Tabelle leer ist.
 3. **Lobby erstellen:** „Lobby Code generieren“ → der 6-stellige Code erscheint (Anna ist Host).
 4. **Zweiter Spieler:** in einem *privaten Fenster* (oder anderen Browser) als `ben` einloggen und
    die Lobby unter „Offene Lobbys“ bzw. per Code betreten.
-5. **Spiel starten:** Der Host wählt eine Kategorie (oder „Profi“ = alle), optional die Anzahl der Runden (5–20) und startet. Je Frage gibt es ein
+5. **Spiel starten:** Der Host wählt eine Kategorie (oder „Profi“ = 20 Fragen aus allen Kategorien, „Mini“ = 5 Fragen aus allen Kategorien für eine schnelle Runde), optional die Anzahl der Runden (5–20) und startet. Je Frage gibt es ein
    Zeitlimit (20 s); schnell und richtig antworten bringt mehr Punkte (max. 100, min. 10). Die Zeit misst der
    Server. Wer nicht rechtzeitig antwortet, bekommt 0 Punkte, die Runde bleibt nie hängen. Die nächste Runde
    beginnt, sobald alle geantwortet haben (oder das Zeitlimit abgelaufen ist).

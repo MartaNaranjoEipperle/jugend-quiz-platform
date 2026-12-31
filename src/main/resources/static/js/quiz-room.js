@@ -160,7 +160,9 @@ const QuizRoom = (() => {
         btnStartGame.classList.remove('opacity-50', 'cursor-not-allowed');
         const label = selectedCategory === 'PROFI'
           ? 'Spiel starten (Profi – 20 Fragen)'
-          : `Spiel starten (${selectedCategory})`;
+          : selectedCategory === 'MINI'
+            ? 'Spiel starten (Mini – 5 Fragen)'
+            : `Spiel starten (${selectedCategory})`;
         btnStartGame.innerText = label;
       } else {
         btnStartGame.classList.remove('hidden');
@@ -577,7 +579,17 @@ const QuizRoom = (() => {
 
         const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
         const left = document.createElement('span');
-        left.innerText = `${medal} ${dn(entry.name)}${isMe ? ' (Du)' : ''}`;
+        left.className = 'flex items-center gap-2';
+        const avatar = document.createElement('img');
+        // Zeitstempel verhindert, dass der Browser ein altes Profilbild aus dem Cache zeigt
+        avatar.src = window.PlayerStyle
+          ? PlayerStyle.avatarUrl(entry.name, Date.now())
+          : `/api/profile/avatar/${encodeURIComponent(entry.name)}?v=${Date.now()}`;
+        avatar.alt = '';
+        avatar.className = 'w-6 h-6 rounded-full object-cover border border-white/20';
+        const labelEl = document.createElement('span');
+        labelEl.innerText = `${medal} ${dn(entry.name)}${isMe ? ' (Du)' : ''}`;
+        left.append(avatar, labelEl);
         left.dataset.player = entry.name;
         if (window.PlayerStyle) PlayerStyle.apply(left, entry.name);
 

@@ -467,7 +467,9 @@ public class GameService {
         }
 
         String normalizedCategory = category != null ? category.trim() : "";
-        boolean isProfi = normalizedCategory.isEmpty()
+        boolean isMini = "MINI".equalsIgnoreCase(normalizedCategory);
+        boolean isProfi = isMini // "Mini" mischt wie "Profi" alle Kategorien, nur mit 5 statt 20 Fragen
+                || normalizedCategory.isEmpty()
                 || "PROFI".equalsIgnoreCase(normalizedCategory)
                 || "MASTER".equalsIgnoreCase(normalizedCategory)
                 || "ALLE".equalsIgnoreCase(normalizedCategory);
@@ -487,7 +489,7 @@ public class GameService {
         }
 
         Collections.shuffle(pool);
-        int defaultLimit = isProfi ? 20 : 10;
+        int defaultLimit = isMini ? 5 : (isProfi ? 20 : 10);
         int requestedLimit = maxFragen > 0 ? maxFragen : defaultLimit;
         int anzahl = Math.min(requestedLimit, pool.size());
         List<Frage> ausgewaehlteFragen = pool.subList(0, anzahl);
@@ -497,7 +499,7 @@ public class GameService {
                 .toList();
 
         String host = getOrResolveHost(normalizedCode, usernames.isEmpty() ? null : usernames.get(0));
-        String kategorieLabel = isProfi ? "Profi" : normalizedCategory;
+        String kategorieLabel = isMini ? "Mini" : (isProfi ? "Profi" : normalizedCategory);
         ActiveGameState gameState = new ActiveGameState(normalizedCode, host, kategorieLabel, ausgewaehlteFragen, usernames);
         Runde ersteRunde = gameState.naechsteRunde();
         activeGames.put(normalizedCode, gameState);

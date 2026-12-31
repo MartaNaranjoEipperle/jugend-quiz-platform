@@ -120,8 +120,9 @@ public class GameSocketController {
 
                 boolean isProfi = "PROFI".equalsIgnoreCase(requestedCategory)
                         || "MASTER".equalsIgnoreCase(requestedCategory);
-                int rundenAnzahl = isProfi ? 20 : 10;
-                if (move.getRounds() >= 3 && move.getRounds() <= 20) {
+                boolean isMini = "MINI".equalsIgnoreCase(requestedCategory);
+                int rundenAnzahl = isMini ? 5 : (isProfi ? 20 : 10);
+                if (!isMini && move.getRounds() >= 3 && move.getRounds() <= 20) {
                     rundenAnzahl = move.getRounds(); // Wunsch des Hosts (3 bis 20 Runden)
                 }
 

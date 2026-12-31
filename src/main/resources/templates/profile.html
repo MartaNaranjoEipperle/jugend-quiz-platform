@@ -10,8 +10,8 @@
 
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" th:href="@{/css/style.css}" href="/css/style.css">
-  <script th:src="@{/js/stats.js}" src="/js/stats.js" defer></script>
-  <script th:src="@{/js/profile.js}" src="/js/profile.js" defer></script>
+  <script th:src="@{/js/stats.js(v='20261231a')}" src="/js/stats.js" defer></script>
+  <script th:src="@{/js/profile.js(v='20261231a')}" src="/js/profile.js" defer></script>
 </head>
 <body class="h-full font-sans antialiased bg-cjd-youth flex flex-col gap-6 p-6 md:p-8"
       th:attr="data-username=${currentPlayer.username},data-color=${currentPlayer.nameColor}">
